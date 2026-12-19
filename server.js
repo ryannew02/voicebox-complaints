@@ -11,6 +11,7 @@ import multer from 'multer';
 import { generateCommunityReport } from './reportSynthesizer.js';
 import {
   ALLOWED_IMAGE_MIMES,
+  ALLOWED_LANGUAGES,
   ALLOWED_VIDEO_MIMES,
   MAX_MEDIA_FILES,
   MAX_TOTAL_MEDIA_BYTES,
@@ -22,6 +23,7 @@ import {
   validateDeleteCodeInput,
   validateReportRequest,
 } from './serverSecurity.js';
+import { decodeVoiceComplaint } from './voiceDecoder.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -165,6 +167,7 @@ const reportLimiter = createSlidingWindowLimiter(
   REPORT_RATE_LIMIT_MAX,
   REPORT_RATE_LIMIT_WINDOW_MS
 );
+const voiceDecodeLimiter = createSlidingWindowLimiter(25, 60 * 60 * 1000);
 const reportCache = new Map();
 
 function getClientIp(req) {
@@ -234,7 +237,7 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=()'
+    'camera=(), microphone=(self), geolocation=(), payment=()'
   );
   res.setHeader(
     'Content-Security-Policy',
@@ -285,6 +288,41 @@ app.get('/api/my-complaints', verifyAppCheckMiddleware, async (req, res) => {
   } catch (err) {
     console.error('Error fetching owned complaints:', err);
     return res.status(500).json({ error: 'Could not look up your posts.' });
+  }
+});
+
+// Decode a voice transcript into water categories and anonymized complaint details.
+// No audio is ever uploaded, logged, or stored.
+app.post('/api/voice/decode', verifyAppCheckMiddleware, async (req, res) => {
+  const clientIp = getClientIp(req);
+  const limitRes = voiceDecodeLimiter.consume(clientIp);
+  if (!limitRes.allowed) {
+    res.setHeader('Retry-After', String(limitRes.retryAfterSec));
+    return res.status(429).json({
+      error: 'Voice decoding rate limit reached. Please wait a moment and try again.',
+    });
+  }
+
+  const rawLang =
+    typeof req.body?.language === 'string'
+      ? req.body.language.trim().toLowerCase()
+      : 'en';
+  const language = ALLOWED_LANGUAGES.has(rawLang) ? rawLang : 'en';
+  const transcript =
+    typeof req.body?.transcript === 'string' ? req.body.transcript : '';
+
+  try {
+    const result = await decodeVoiceComplaint({ transcript, language });
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error });
+    }
+    return res.status(200).json(result.data);
+  } catch (err) {
+    console.error('Voice decode error:', err);
+    voiceDecodeLimiter.release(clientIp, limitRes.token);
+    return res.status(500).json({
+      error: 'Could not decode your voice report right now. Please try again.',
+    });
   }
 });
 

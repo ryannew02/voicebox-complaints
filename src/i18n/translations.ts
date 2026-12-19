@@ -173,6 +173,27 @@ export interface TranslationBundle {
     disclaimerBodySuffix: string;
     disclaimerSub: string;
   };
+  voice: {
+    title: string;
+    privacyBadge: string;
+    subtitle: string;
+    recordBtn: string;
+    reRecordBtn: string;
+    stopAndFillBtn: string;
+    cancelBtn: string;
+    decodingBtn: string;
+    listeningLabel: string;
+    listeningPlaceholder: string;
+    decodingStatus: string;
+    filledTitle: string;
+    filledBody: (categories: string) => string;
+    anonymityNote: string;
+    unsupportedBrowser: string;
+    errMicDenied: string;
+    errNoSpeech: string;
+    errRecordingFailed: string;
+    errDecodeFailed: string;
+  };
   pageTitles: {
     submit: string;
     board: string;
@@ -445,6 +466,36 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       disclaimerSub:
         'Reports published on OndaClara create a public community record and do not automatically open an official utility ticket. For urgent water main breaks, contamination hazards, or emergencies, please also contact official utility and municipal channels directly.',
     },
+    voice: {
+      title: 'Speak your complaint',
+      privacyBadge: 'Audio never saved',
+      subtitle:
+        'Describe your water problem aloud — OndaClara will pick the matching categories and draft the details for you.',
+      recordBtn: 'Record Voice',
+      reRecordBtn: 'Re-record Voice',
+      stopAndFillBtn: 'Stop & Fill Form',
+      cancelBtn: 'Cancel',
+      decodingBtn: 'Decoding...',
+      listeningLabel: 'Listening live...',
+      listeningPlaceholder:
+        'Speak naturally — e.g., “We have had no water and brown muddy water in our taps on Rua Augusta since yesterday.”',
+      decodingStatus: 'Decoding speech into water categories and summary...',
+      filledTitle: 'Form filled from your voice.',
+      filledBody: (cats) =>
+        `Selected: ${cats}. Review or edit the categories and details below before submitting.`,
+      anonymityNote:
+        'For your anonymity, your voice recording is never uploaded, saved, or attached to the complaint — only the decoded text is placed in the form.',
+      unsupportedBrowser:
+        'Voice dictation is supported in Chrome, Edge, and Safari.',
+      errMicDenied:
+        'Microphone access was blocked. Allow microphone permission in your browser to use voice input.',
+      errNoSpeech:
+        'No speech was detected. Please try recording again and speak clearly.',
+      errRecordingFailed:
+        'Could not start voice recording. Check your microphone and try again.',
+      errDecodeFailed:
+        'Could not decode your voice report. Please try again or type your details below.',
+    },
     pageTitles: {
       submit: 'OndaClara — Report a Water Issue',
       board: 'OndaClara — Public Water Complaints',
@@ -716,6 +767,36 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       disclaimerSub:
         'Os relatos publicados na OndaClara formam um registro comunitário público e não abrem protocolo oficial na concessionária. Em casos urgentes de rompimento de adutora, contaminação ou emergência, acione também os canais oficiais.',
     },
+    voice: {
+      title: 'Grave sua reclamação por voz',
+      privacyBadge: 'Áudio nunca salvo',
+      subtitle:
+        'Fale sobre o problema de água — a OndaClara seleciona automaticamente as categorias e preenche os detalhes para você.',
+      recordBtn: 'Gravar por Voz',
+      reRecordBtn: 'Gravar Novamente',
+      stopAndFillBtn: 'Parar e Preencher',
+      cancelBtn: 'Cancelar',
+      decodingBtn: 'Decodificando...',
+      listeningLabel: 'Ouvindo ao vivo...',
+      listeningPlaceholder:
+        'Fale naturalmente — ex.: “Estamos sem água e com água barrenta nas torneiras do bairro desde ontem.”',
+      decodingStatus: 'Decodificando sua fala em categorias de água e resumo...',
+      filledTitle: 'Formulário preenchido com sua voz.',
+      filledBody: (cats) =>
+        `Selecionado: ${cats}. Revise ou edite as categorias e os detalhes abaixo antes de enviar.`,
+      anonymityNote:
+        'Para proteger seu anonimato, o áudio da sua voz nunca é enviado, salvo ou anexado à reclamação — apenas o texto decodificado preenche o formulário.',
+      unsupportedBrowser:
+        'O ditado por voz é compatível com Chrome, Edge e Safari.',
+      errMicDenied:
+        'O acesso ao microfone foi bloqueado. Permita o uso do microfone no navegador para gravar por voz.',
+      errNoSpeech:
+        'Nenhuma fala foi detectada. Tente gravar novamente falando com clareza.',
+      errRecordingFailed:
+        'Não foi possível iniciar a gravação de voz. Verifique seu microfone e tente novamente.',
+      errDecodeFailed:
+        'Não foi possível decodificar o relato por voz. Tente novamente ou digite abaixo.',
+    },
     pageTitles: {
       submit: 'OndaClara — Registrar Problema de Água',
       board: 'OndaClara — Reclamações Públicas de Água',
@@ -986,6 +1067,36 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         ' (Companhia de Saneamento Básico do Estado de São Paulo) ni por ningún organismo municipal, estatal o federal.',
       disclaimerSub:
         'Los reportes publicados en OndaClara crean un registro comunitario público y no generan automáticamente un ticket oficial. Ante emergencias urgentes, comunícate también con los canales oficiales.',
+    },
+    voice: {
+      title: 'Graba tu queja por voz',
+      privacyBadge: 'Audio nunca guardado',
+      subtitle:
+        'Explica tu problema de agua hablando — OndaClara elegirá las categorías correspondientes y redactará los detalles por ti.',
+      recordBtn: 'Grabar por Voz',
+      reRecordBtn: 'Volver a Grabar',
+      stopAndFillBtn: 'Detener y Llenar',
+      cancelBtn: 'Cancelar',
+      decodingBtn: 'Decodificando...',
+      listeningLabel: 'Escuchando en vivo...',
+      listeningPlaceholder:
+        'Habla con naturalidad — ej.: “Llevamos dos días sin agua y con baja presión en el barrio.”',
+      decodingStatus: 'Decodificando tu voz en categorías de agua y resumen...',
+      filledTitle: 'Formulario completado con tu voz.',
+      filledBody: (cats) =>
+        `Seleccionado: ${cats}. Revisa o edita las categorías y los detalles abajo antes de enviar.`,
+      anonymityNote:
+        'Para proteger tu anonimato, tu grabación de voz nunca se sube, guarda ni adjunta al reporte — solo el texto decodificado llena el formulario.',
+      unsupportedBrowser:
+        'El dictado por voz es compatible con Chrome, Edge y Safari.',
+      errMicDenied:
+        'El acceso al micrófono fue bloqueado. Permite el micrófono en tu navegador para usar la entrada de voz.',
+      errNoSpeech:
+        'No se detectó voz. Intenta grabar de nuevo hablando con claridad.',
+      errRecordingFailed:
+        'No se pudo iniciar la grabación de voz. Revisa tu micrófono e inténtalo de nuevo.',
+      errDecodeFailed:
+        'No se pudo decodificar tu reporte de voz. Inténtalo de nuevo o escribe los detalles abajo.',
     },
     pageTitles: {
       submit: 'OndaClara — Reportar Problema de Agua',

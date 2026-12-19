@@ -2309,3 +2309,197 @@ h1 {
     border: 1px solid #cbd5e1;
   }
 }
+
+/* Voice-to-Complaint Recorder Card */
+.voice-recorder-card {
+  border-radius: var(--radius-md);
+  border: 1.5px solid #93c5fd;
+  background: linear-gradient(135deg, #eff6ff 0%, #f0fdfa 100%);
+  padding: 1.05rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  transition: border-color 180ms ease, box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+.voice-recorder-card.is-recording {
+  border-color: var(--coral);
+  background: linear-gradient(135deg, #fff7ed 0%, #fef2f2 100%);
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.14);
+}
+
+.voice-recorder-card.is-filled {
+  border-color: var(--teal);
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0f9ff 100%);
+}
+
+.voice-recorder-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.voice-recorder-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  flex: 1;
+  min-width: 220px;
+}
+
+.voice-mic-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0284c7 0%, #1d4ed8 100%);
+  color: #ffffff;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px -2px rgba(29, 78, 216, 0.35);
+}
+
+.voice-recorder-card.is-recording .voice-mic-badge {
+  background: linear-gradient(135deg, #ea580c 0%, #dc2626 100%);
+}
+
+.voice-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  font-size: 0.94rem;
+  color: var(--ink-primary);
+}
+
+.voice-privacy-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.5rem;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  color: var(--teal-ink);
+  font-size: 0.71rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.voice-subtitle {
+  margin: 0.18rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.voice-recorder-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.voice-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--coral-ink);
+  padding: 0.28rem 0.6rem;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #fdba74;
+}
+
+.voice-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #dc2626;
+  animation: pulseLive 1s infinite ease-in-out;
+}
+
+.voice-live-box {
+  background: #ffffff;
+  border: 1px solid #fed7aa;
+  border-radius: var(--radius-sm);
+  padding: 0.7rem 0.85rem;
+}
+
+.voice-live-label {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--coral);
+  margin-bottom: 0.25rem;
+}
+
+.voice-live-text {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-primary);
+  line-height: 1.5;
+}
+
+.voice-status-bar {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: #ffffff;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.75rem;
+}
+
+.voice-filled-banner {
+  font-size: 0.84rem;
+  color: var(--success-ink);
+  background: #ffffff;
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.8rem;
+  line-height: 1.48;
+}
+
+.voice-error-text {
+  margin: 0;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--danger-ink);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.75rem;
+}
+
+.voice-unsupported-note {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.voice-anonymity-footnote {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+@keyframes pulseLive {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}

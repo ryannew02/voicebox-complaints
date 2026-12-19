@@ -17,6 +17,7 @@ import {
   type SupportedLanguage,
 } from '../types';
 import { formatFileSize, prepareMediaFile } from '../utils/mediaUpload';
+import { VoiceComplaintRecorder } from './VoiceComplaintRecorder';
 
 interface SubmitComplaintPageProps {
   language: SupportedLanguage;
@@ -336,6 +337,16 @@ export function SubmitComplaintPage({
                 <span>{errorMessage}</span>
               </div>
             )}
+
+            <VoiceComplaintRecorder
+              language={language}
+              disabled={submitting}
+              onDecoded={({ categories, details: decodedDetails }) => {
+                setSelectedCategories(categories);
+                setDetails(decodedDetails);
+                setErrorMessage(null);
+              }}
+            />
 
             <div className="field-group">
               <div className="field-label-row">

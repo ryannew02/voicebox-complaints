@@ -25,6 +25,7 @@ import {
   type ComplaintCategory,
   type ComplaintMediaMeta,
   type CreateComplaintResult,
+  type DecodedVoiceReport,
   type NewComplaintInput,
   type SupportedLanguage,
 } from './types';
@@ -319,6 +320,39 @@ export async function generateCommunitySummaryReport(
   }
 
   return data as CommunityReportSummary;
+}
+
+export async function decodeVoiceTranscript(
+  transcript: string,
+  language: SupportedLanguage
+): Promise<DecodedVoiceReport> {
+  const appCheckToken = await getAppCheckToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (appCheckToken) {
+    headers['X-Firebase-AppCheck'] = appCheckToken;
+  }
+
+  const res = await fetch('/api/voice/decode', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ transcript, language }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as
+    | DecodedVoiceReport
+    | { error?: string };
+
+  if (!res.ok) {
+    const message =
+      'error' in data && typeof data.error === 'string'
+        ? data.error
+        : `Could not decode voice input (HTTP ${res.status}).`;
+    throw new Error(message);
+  }
+
+  return data as DecodedVoiceReport;
 }
 
 export async function fetchOwnedComplaintIds(): Promise<string[]> {

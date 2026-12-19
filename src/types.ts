@@ -177,3 +177,9 @@ export interface CommunityReportSummary {
   };
   plainTextReport: string;
 }
+
+export interface DecodedVoiceReport {
+  categories: ComplaintCategory[];
+  details: string;
+  engine: 'gemini' | 'ondaclara-nlp';
+}
