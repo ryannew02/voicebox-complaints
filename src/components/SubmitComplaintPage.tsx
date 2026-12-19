@@ -6,9 +6,7 @@ import {
   type DragEvent,
   type FormEvent,
 } from 'react';
-import { type User } from 'firebase/auth';
 import { createComplaint } from '../complaintsService';
-import { getStandaloneUrl, type SignInResult } from '../firebase';
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   CATEGORY_METADATA,
@@ -19,17 +17,15 @@ import {
 import { formatFileSize, prepareMediaFile } from '../utils/mediaUpload';
 
 interface SubmitComplaintPageProps {
-  user: User | null;
   totalComplaints: number;
-  onRequestSignIn: () => Promise<SignInResult>;
+  onComplaintCreated: (complaintId: string) => void;
   onNavigateBoard: () => void;
   onNavigateAbout: () => void;
 }
 
 export function SubmitComplaintPage({
-  user,
   totalComplaints,
-  onRequestSignIn,
+  onComplaintCreated,
   onNavigateBoard,
   onNavigateAbout,
 }: SubmitComplaintPageProps) {
@@ -44,20 +40,23 @@ export function SubmitComplaintPage({
 
   const [isAnonymous, setIsAnonymous] = useState(true);
   const [authorName, setAuthorName] = useState('');
+  // Invisible honeypot field to silently trap automated bots
+  const [honeypot, setHoneypot] = useState('');
+
   const [submitting, setSubmitting] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<{
-    completed: number;
-    total: number;
-  } | null>(null);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [needsStandaloneBrowser, setNeedsStandaloneBrowser] = useState(false);
-  const [submittedCategories, setSubmittedCategories] = useState<
-    ComplaintCategory[] | null
-  >(null);
+  const [submittedInfo, setSubmittedInfo] = useState<{
+    categories: ComplaintCategory[];
+    deleteCode: string;
+  } | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaFilesRef = useRef<PreparedMediaFile[]>([]);
   mediaFilesRef.current = mediaFiles;
+
+  const totalMediaBytes = mediaFiles.reduce((sum, f) => sum + f.sizeBytes, 0);
 
   useEffect(() => {
     return () => {
@@ -92,10 +91,19 @@ export function SubmitComplaintPage({
     setProcessingMedia(true);
     const errors: string[] = [];
     const prepared: PreparedMediaFile[] = [];
+    let runningBytes = totalMediaBytes;
 
     for (const rawFile of incoming) {
       try {
         const result = await prepareMediaFile(rawFile);
+        if (runningBytes + result.sizeBytes > VALIDATION.MEDIA_MAX_TOTAL_BYTES) {
+          URL.revokeObjectURL(result.previewUrl);
+          errors.push(
+            `"${result.fileName}" (${formatFileSize(result.sizeBytes)}) would exceed the ${formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)} total media limit per post.`
+          );
+          continue;
+        }
+        runningBytes += result.sizeBytes;
         prepared.push(result);
       } catch (err) {
         errors.push(
@@ -157,11 +165,21 @@ export function SubmitComplaintPage({
     setMediaNotice(null);
   }
 
+  async function handleCopyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      setCopiedCode(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
-    setNeedsStandaloneBrowser(false);
-    setSubmittedCategories(null);
+    setSubmittedInfo(null);
+    setCopiedCode(false);
 
     if (selectedCategories.length < VALIDATION.CATEGORIES_MIN) {
       setErrorMessage(
@@ -177,45 +195,40 @@ export function SubmitComplaintPage({
       return;
     }
 
+    if (totalMediaBytes > VALIDATION.MEDIA_MAX_TOTAL_BYTES) {
+      setErrorMessage(
+        `Total media size exceeds the ${formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)} limit per post.`
+      );
+      return;
+    }
+
     if (processingMedia) {
-      setErrorMessage('Please wait while your selected photos or videos finish preparing.');
+      setErrorMessage(
+        'Please wait while your selected photos or videos finish preparing.'
+      );
       return;
     }
 
     setSubmitting(true);
-    setUploadProgress(null);
+    setUploadPercent(0);
 
     try {
-      let activeUser = user;
-      if (!activeUser) {
-        const signInResult = await onRequestSignIn();
-        if (!signInResult.user) {
-          setNeedsStandaloneBrowser(signInResult.needsStandaloneBrowser);
-          setErrorMessage(
-            signInResult.errorMessage ??
-              'Please sign in with Google to publish your complaint.'
-          );
-          return;
-        }
-        activeUser = signInResult.user;
-      }
-
       const categoriesSnapshot = [...selectedCategories];
-      await createComplaint(
+      const result = await createComplaint(
         {
           categories: categoriesSnapshot,
           details,
           media: mediaFiles,
           authorName: isAnonymous
             ? 'Anonymous'
-            : authorName.trim() ||
-              activeUser.displayName?.trim() ||
-              'Community Member',
+            : authorName.trim() || 'Community Member',
           isAnonymous,
+          honeypot,
         },
-        activeUser,
-        (completed, total) => setUploadProgress({ completed, total })
+        (pct) => setUploadPercent(pct)
       );
+
+      onComplaintCreated(result.id);
 
       for (const file of mediaFiles) {
         URL.revokeObjectURL(file.previewUrl);
@@ -224,7 +237,11 @@ export function SubmitComplaintPage({
       setDetails('');
       setMediaFiles([]);
       setMediaNotice(null);
-      setSubmittedCategories(categoriesSnapshot);
+      setHoneypot('');
+      setSubmittedInfo({
+        categories: categoriesSnapshot,
+        deleteCode: result.deleteCode,
+      });
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -233,19 +250,19 @@ export function SubmitComplaintPage({
       );
     } finally {
       setSubmitting(false);
-      setUploadProgress(null);
+      setUploadPercent(null);
     }
   }
 
   return (
     <section aria-labelledby="submit-heading">
       <div className="page-header">
-        <span className="page-kicker">Community Utility Ledger</span>
+        <span className="page-kicker">Instant Community Reporting</span>
         <h1 id="submit-heading">File a complaint</h1>
         <p className="page-lead">
-          Select every category that applies, add any extra details, and attach
-          photos or videos. Published entries appear immediately on the Public
-          Complaints board.
+          No account or login needed. Select every category that applies, add
+          optional details or photo/video evidence, and publish straight to the
+          Public Complaints board.
         </p>
       </div>
 
@@ -257,14 +274,54 @@ export function SubmitComplaintPage({
             onSubmit={handleSubmit}
             noValidate
           >
-            {submittedCategories && (
+            {/* Invisible honeypot field — off-screen and ignored by humans & screen readers */}
+            <div className="hp-field" aria-hidden="true">
+              <label htmlFor="complaint-website">Website</label>
+              <input
+                id="complaint-website"
+                name="website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
+            </div>
+
+            {submittedInfo && (
               <div className="alert alert-success" role="status">
                 <span className="alert-title">Complaint published</span>
                 <span>
                   Your report tagged{' '}
-                  <strong>{submittedCategories.join(', ')}</strong> is now live
-                  on the Public Complaints page.
+                  <strong>{submittedInfo.categories.join(', ')}</strong> is now
+                  live on the Public Complaints page.
                 </span>
+
+                <div className="delete-code-card">
+                  <div className="delete-code-header">
+                    <strong>Save this code to delete your post later</strong>
+                    <span className="delete-code-hint">
+                      Works from any device &middot; Shown once only
+                    </span>
+                  </div>
+                  <div className="delete-code-row">
+                    <code
+                      id="one-time-delete-code"
+                      className="delete-code-value"
+                    >
+                      {submittedInfo.deleteCode}
+                    </code>
+                    <button
+                      type="button"
+                      id="copy-delete-code-btn"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleCopyCode(submittedInfo.deleteCode)}
+                    >
+                      {copiedCode ? 'Copied!' : 'Copy code'}
+                    </button>
+                  </div>
+                </div>
+
                 <div className="alert-actions">
                   <button
                     type="button"
@@ -282,18 +339,6 @@ export function SubmitComplaintPage({
               <div className="alert alert-error" role="alert">
                 <span className="alert-title">Unable to submit</span>
                 <span>{errorMessage}</span>
-                {needsStandaloneBrowser && (
-                  <div className="alert-actions">
-                    <a
-                      href={getStandaloneUrl()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-secondary btn-sm"
-                    >
-                      Open in Browser to Sign In
-                    </a>
-                  </div>
-                )}
               </div>
             )}
 
@@ -400,7 +445,9 @@ export function SubmitComplaintPage({
                   <span className="optional-pill">Optional</span>
                 </label>
                 <span className="field-counter">
-                  {mediaFiles.length}/{VALIDATION.MEDIA_MAX_FILES} files
+                  {mediaFiles.length}/{VALIDATION.MEDIA_MAX_FILES} files &middot;{' '}
+                  {formatFileSize(totalMediaBytes)}/
+                  {formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)}
                 </span>
               </div>
 
@@ -452,8 +499,9 @@ export function SubmitComplaintPage({
                 </p>
                 <p className="dropzone-sub">
                   JPG, PNG, WebP, GIF photos (auto-optimized) &middot; MP4,
-                  WebM, MOV videos (up to{' '}
-                  {formatFileSize(VALIDATION.VIDEO_MAX_BYTES)})
+                  WebM, MOV videos &middot; Max{' '}
+                  {formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)} total per
+                  post
                 </p>
                 <button
                   type="button"
@@ -555,9 +603,7 @@ export function SubmitComplaintPage({
                     name="authorName"
                     type="text"
                     className="text-input"
-                    placeholder={
-                      user?.displayName || 'Name shown next to your complaint'
-                    }
+                    placeholder="Name or initials shown next to your complaint"
                     value={authorName}
                     onChange={(e) => setAuthorName(e.target.value)}
                     maxLength={VALIDATION.AUTHOR_MAX}
@@ -566,25 +612,20 @@ export function SubmitComplaintPage({
               )}
             </div>
 
-            {submitting && uploadProgress && uploadProgress.total > 1 && (
+            {submitting && uploadPercent !== null && (
               <div className="upload-progress-wrap" role="status">
                 <div className="upload-progress-label">
-                  <span>Uploading complaint &amp; media...</span>
                   <span>
-                    {Math.round(
-                      (uploadProgress.completed / uploadProgress.total) * 100
-                    )}
-                    %
+                    {uploadPercent < 95
+                      ? 'Uploading complaint & media...'
+                      : 'Validating and publishing...'}
                   </span>
+                  <span>{uploadPercent}%</span>
                 </div>
                 <div className="upload-progress-track">
                   <div
                     className="upload-progress-bar"
-                    style={{
-                      width: `${Math.round(
-                        (uploadProgress.completed / uploadProgress.total) * 100
-                      )}%`,
-                    }}
+                    style={{ width: `${uploadPercent}%` }}
                   />
                 </div>
               </div>
@@ -592,15 +633,14 @@ export function SubmitComplaintPage({
 
             <div className="form-actions">
               <p className="submit-note">
-                {user
-                  ? `Submitting as ${
-                      isAnonymous
-                        ? 'Anonymous'
-                        : authorName.trim() ||
-                          user.displayName ||
-                          'Community Member'
-                    }.`
-                  : 'You will be prompted to sign in with Google when submitting.'}
+                Submitting as{' '}
+                <strong>
+                  {isAnonymous
+                    ? 'Anonymous'
+                    : authorName.trim() || 'Community Member'}
+                </strong>
+                . No login required &mdash; you&rsquo;ll get a deletion code
+                after posting.
               </p>
               <button
                 id="submit-complaint-btn"
@@ -619,16 +659,17 @@ export function SubmitComplaintPage({
             <h2>How it works</h2>
             <ul className="guideline-list">
               <li>
-                Select all categories that match your issue—no subject line
-                needed.
+                <strong>Zero sign-in:</strong> Publish immediately with no
+                Google account or password needed.
               </li>
               <li>
-                Add photos or short videos so neighbors and advocates can see
-                conditions clearly.
+                <strong>Private by design:</strong> No account IDs are exposed
+                on public posts, so anonymous entries cannot be linked together.
               </li>
               <li>
-                Stay anonymous or display your name while keeping the ability to
-                delete your own posts anytime.
+                <strong>Delete anytime:</strong> Delete right away from this
+                browser, or save your one-time deletion code to remove a post
+                from any device.
               </li>
             </ul>
             <a
@@ -648,9 +689,10 @@ export function SubmitComplaintPage({
           <div className="side-disclaimer-card">
             <h3>Independent Platform</h3>
             <p>
-              VoiceBox is <strong>not sponsored by or affiliated with SABESP</strong>{' '}
-              or any government agency. For active emergencies, please also
-              report directly to official utility channels.
+              VoiceBox is{' '}
+              <strong>not sponsored by or affiliated with SABESP</strong> or any
+              government agency. For active emergencies, please also report
+              directly to official utility channels.
             </p>
             <a
               href="/about"

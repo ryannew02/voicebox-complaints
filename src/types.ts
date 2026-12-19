@@ -112,11 +112,10 @@ export const VALIDATION = {
   AUTHOR_MIN: 1,
   AUTHOR_MAX: 60,
   MEDIA_MAX_FILES: 4,
+  MEDIA_MAX_TOTAL_BYTES: 10 * 1024 * 1024, // 10 MB total media per post
   MEDIA_FILENAME_MAX: 120,
   IMAGE_MAX_RAW_BYTES: 15 * 1024 * 1024,
-  VIDEO_MAX_BYTES: 8 * 1024 * 1024,
-  MEDIA_MAX_CHUNKS: 25,
-  MEDIA_CHUNK_CHARS: 500_000,
+  VIDEO_MAX_BYTES: 10 * 1024 * 1024,
 } as const;
 
 export type MediaKind = 'image' | 'video';
@@ -136,7 +135,7 @@ export interface PreparedMediaFile {
   mimeType: string;
   fileName: string;
   sizeBytes: number;
-  chunks: string[];
+  blob: Blob;
   previewUrl: string;
 }
 
@@ -148,7 +147,6 @@ export interface Complaint {
   media: ComplaintMediaMeta[];
   authorName: string;
   isAnonymous: boolean;
-  ownerId: string;
   createdAt: Date | null;
 }
 
@@ -158,4 +156,10 @@ export interface NewComplaintInput {
   media: PreparedMediaFile[];
   authorName: string;
   isAnonymous: boolean;
+  honeypot: string;
+}
+
+export interface CreateComplaintResult {
+  id: string;
+  deleteCode: string;
 }

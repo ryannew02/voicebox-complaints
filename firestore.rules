@@ -1,188 +1,62 @@
 rules_version = '2';
 
 // Assumed Data Model:
-//   Collection: complaints (ID: auto-generated document ID)
-//   Fields:
-//     - categories: list<string> (required, 1..8 unique items from allowed utility/service enum)
-//     - details: string (required, length 0..2000; optional additional written details)
-//     - media: list<map> (required, 0..4 validated attachment metadata items: id, kind, mimeType, fileName, sizeBytes, chunkCount)
-//     - authorName: string (required, trimmed length 1..60, total size <= 60; must be "Anonymous" when isAnonymous == true; never PII/email)
-//     - isAnonymous: bool (required)
-//     - ownerId: string (required, length 1..128, equals request.auth.uid on create, immutable)
-//     - createdAt: timestamp (required, equals request.time on create, immutable)
+//   Collection: complaints (ID: server-generated document ID)
+//   Fields (public, PII-free, ownerId stripped to prevent cross-post correlation):
+//     - categories: list<string> (1..8 unique items from allowed utility/service enum)
+//     - details: string (0..2000 chars)
+//     - media: list<map> (0..4 attachment metadata items: id, kind, mimeType, fileName, sizeBytes, chunkCount)
+//     - authorName: string (1..60 chars; "Anonymous" when isAnonymous == true; never email/PII)
+//     - isAnonymous: bool
+//     - createdAt: timestamp
 //
 //   Subcollection: complaints/{complaintId}/mediaChunks/{chunkId} (ID: "{mediaId}_{chunkIndex}")
-//   Fields:
-//     - complaintId: string (required, length 1..128, equals {complaintId} path param)
-//     - mediaId: string (required, matches parent complaint media[].id, 1..64 alphanumeric/_/-)
-//     - chunkIndex: int (required, 0 <= chunkIndex < parent media[].chunkCount, max 24)
-//     - data: string (required, base64 chunk payload, length 1..600000)
-//     - ownerId: string (required, length 1..128, equals request.auth.uid and parent complaint ownerId)
-//     - createdAt: timestamp (required, equals request.time on create)
+//   Fields (public media payloads, ownerId stripped):
+//     - complaintId: string
+//     - mediaId: string
+//     - chunkIndex: int
+//     - data: string (base64 payload chunk)
+//     - createdAt: timestamp
+//
+//   Collection: complaintOwners (ID: matching {complaintId})
+//   Fields (server-only private ownership & deletion records, never exposed to clients):
+//     - ownerId: string (silent Firebase Anonymous Auth UID)
+//     - deleteCodeHash: string (SHA-256 hex digest of one-time deletion code)
+//     - createdAt: timestamp
 //
 // Access Matrix:
 //   Collection: complaints
-//     - get, list: public (explicitly requested public complaints board; documents contain no PII)
-//     - create: authenticated user (ownerId == request.auth.uid, createdAt == request.time, full schema validation)
-//     - update: denied (immutable after submission)
-//     - delete: document owner (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+//     - get, list: public (explicitly requested public complaints board; PII-free and stripped of ownerId)
+//     - create, update, delete: denied to all clients (all writes validated, rate-limited, and executed server-side via Firebase Admin SDK in server.js)
 //   Subcollection: complaints/{complaintId}/mediaChunks
-//     - get, list: public (media attachments for public complaints board; no PII)
-//     - create: parent complaint owner only (ownerId == request.auth.uid, parent exists & owned by caller, deterministic chunkId matching declared parent media entry)
-//     - update: denied (immutable after upload)
-//     - delete: document owner (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+//     - get, list: public (media attachments for public complaints board; PII-free)
+//     - create, update, delete: denied to all clients (server-side Admin SDK only)
+//   Collection: complaintOwners
+//     - read, write: denied to all clients (server-side Admin SDK only)
 //   All other paths: denied by default.
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-
-    function isValidCategories(categories) {
-      return categories is list
-        && categories.size() >= 1
-        && categories.size() <= 8
-        && categories.toSet().size() == categories.size()
-        && categories.hasOnly([
-          'Water Outage',
-          'Leaks & Pipe Damage',
-          'Water Quality',
-          'Sewage & Sanitation',
-          'Billing & Metering',
-          'Customer Service',
-          'Street & Sidewalk Repair',
-          'Other'
-        ]);
-    }
-
-    function isValidMediaItem(item) {
-      return item is map
-        && item.keys().hasAll(['id', 'kind', 'mimeType', 'fileName', 'sizeBytes', 'chunkCount'])
-        && item.keys().hasOnly(['id', 'kind', 'mimeType', 'fileName', 'sizeBytes', 'chunkCount'])
-        && item.id is string
-        && item.id.size() >= 1
-        && item.id.size() <= 64
-        && item.id.matches('^[a-zA-Z0-9_-]{1,64}$')
-        && item.kind is string
-        && item.mimeType is string
-        && (
-          (item.kind == 'image' && item.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
-          || (item.kind == 'video' && item.mimeType in ['video/mp4', 'video/webm', 'video/quicktime'])
-        )
-        && item.fileName is string
-        && item.fileName.size() >= 1
-        && item.fileName.size() <= 120
-        && item.sizeBytes is int
-        && item.sizeBytes >= 1
-        && item.sizeBytes <= 8388608
-        && item.chunkCount is int
-        && item.chunkCount >= 1
-        && item.chunkCount <= 25;
-    }
-
-    function isValidMediaList(media) {
-      return media is list
-        && media.size() <= 4
-        && (media.size() < 1 || isValidMediaItem(media[0]))
-        && (media.size() < 2 || isValidMediaItem(media[1]))
-        && (media.size() < 3 || isValidMediaItem(media[2]))
-        && (media.size() < 4 || isValidMediaItem(media[3]));
-    }
-
-    function isValidComplaint(data) {
-      return data.keys().hasAll(['categories', 'details', 'media', 'authorName', 'isAnonymous', 'ownerId', 'createdAt'])
-        && data.keys().hasOnly(['categories', 'details', 'media', 'authorName', 'isAnonymous', 'ownerId', 'createdAt'])
-        && isValidCategories(data.categories)
-        && data.details is string
-        && data.details.size() <= 2000
-        && isValidMediaList(data.media)
-        && data.isAnonymous is bool
-        && data.authorName is string
-        && data.authorName.size() >= 1
-        && data.authorName.size() <= 60
-        && data.authorName.trim().size() >= 1
-        && (!data.isAnonymous || data.authorName == 'Anonymous')
-        && data.ownerId is string
-        && data.ownerId.size() >= 1
-        && data.ownerId.size() <= 128
-        && data.createdAt is timestamp;
-    }
-
-    function matchesMediaEntry(entry, mediaId, chunkIndex) {
-      return entry is map
-        && entry.id == mediaId
-        && chunkIndex >= 0
-        && chunkIndex < entry.chunkCount;
-    }
-
-    function matchesParentMedia(parentMedia, mediaId, chunkIndex) {
-      return parentMedia is list
-        && (
-          (parentMedia.size() > 0 && matchesMediaEntry(parentMedia[0], mediaId, chunkIndex))
-          || (parentMedia.size() > 1 && matchesMediaEntry(parentMedia[1], mediaId, chunkIndex))
-          || (parentMedia.size() > 2 && matchesMediaEntry(parentMedia[2], mediaId, chunkIndex))
-          || (parentMedia.size() > 3 && matchesMediaEntry(parentMedia[3], mediaId, chunkIndex))
-        );
-    }
-
-    function isValidMediaChunk(data, complaintId, chunkId) {
-      return data.keys().hasAll(['complaintId', 'mediaId', 'chunkIndex', 'data', 'ownerId', 'createdAt'])
-        && data.keys().hasOnly(['complaintId', 'mediaId', 'chunkIndex', 'data', 'ownerId', 'createdAt'])
-        && data.complaintId is string
-        && data.complaintId == complaintId
-        && data.complaintId.size() >= 1
-        && data.complaintId.size() <= 128
-        && data.mediaId is string
-        && data.mediaId.matches('^[a-zA-Z0-9_-]{1,64}$')
-        && data.chunkIndex is int
-        && data.chunkIndex >= 0
-        && data.chunkIndex <= 24
-        && chunkId == data.mediaId + '_' + string(data.chunkIndex)
-        && data.data is string
-        && data.data.size() >= 1
-        && data.data.size() <= 600000
-        && data.ownerId is string
-        && data.ownerId.size() >= 1
-        && data.ownerId.size() <= 128
-        && data.createdAt is timestamp;
-    }
-
     match /complaints/{complaintId} {
-      // Public board explicitly requested by the user; no PII is stored in complaint documents.
-      allow get, list: if true;
+      // Public board explicitly requested by the user; no PII or ownerId is stored here.
+      allow get: if true;
+      allow list: if request.query.limit is int && request.query.limit <= 100;
 
-      allow create: if isAuthenticated()
-        && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.createdAt == request.time
-        && isValidComplaint(request.resource.data);
-
-      allow update: if false;
-
-      allow delete: if isAuthenticated()
-        && resource.data.ownerId == request.auth.uid;
+      // All creates, updates, and deletes are routed through server.js (Firebase Admin SDK)
+      // with IP rate limiting, honeypot/App Check verification, media validation, and owner/code checks.
+      allow create, update, delete: if false;
 
       match /mediaChunks/{chunkId} {
-        // Public media attachments for the public complaints board; no PII stored.
-        allow get, list: if true;
-
-        allow create: if isAuthenticated()
-          && request.resource.data.ownerId == request.auth.uid
-          && request.resource.data.createdAt == request.time
-          && isValidMediaChunk(request.resource.data, complaintId, chunkId)
-          && exists(/databases/$(database)/documents/complaints/$(complaintId))
-          && get(/databases/$(database)/documents/complaints/$(complaintId)).data.ownerId == request.auth.uid
-          && matchesParentMedia(
-            get(/databases/$(database)/documents/complaints/$(complaintId)).data.media,
-            request.resource.data.mediaId,
-            request.resource.data.chunkIndex
-          );
-
-        allow update: if false;
-
-        allow delete: if isAuthenticated()
-          && resource.data.ownerId == request.auth.uid;
+        // Public media attachments for the public complaints board; no PII or ownerId stored.
+        allow get: if true;
+        allow list: if request.query.limit is int && request.query.limit <= 50;
+        allow create, update, delete: if false;
       }
+    }
+
+    match /complaintOwners/{complaintId} {
+      // Strictly server-only private ownership and SHA-256 deletion code records.
+      allow read, write: if false;
     }
 
     match /{document=**} {

@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
-import { type User } from 'firebase/auth';
-import { deleteComplaint } from '../complaintsService';
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  deleteComplaintAsOwner,
+  deleteComplaintWithCode,
+} from '../complaintsService';
 import {
   CATEGORY_METADATA,
   getCategoryTone,
@@ -13,7 +15,8 @@ interface ComplaintsBoardPageProps {
   complaints: Complaint[];
   loading: boolean;
   loadError: string | null;
-  user: User | null;
+  ownedComplaintIds: Set<string>;
+  onComplaintDeleted: (complaintId: string) => void;
   onNavigateSubmit: () => void;
 }
 
@@ -34,7 +37,8 @@ export function ComplaintsBoardPage({
   complaints,
   loading,
   loadError,
-  user,
+  ownedComplaintIds,
+  onComplaintDeleted,
   onNavigateSubmit,
 }: ComplaintsBoardPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -43,7 +47,10 @@ export function ComplaintsBoardPage({
   >([]);
   const [mediaOnly, setMediaOnly] = useState(false);
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [codeDeleteId, setCodeDeleteId] = useState<string | null>(null);
+  const [codeInput, setCodeInput] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -89,17 +96,41 @@ export function ComplaintsBoardPage({
     setMediaOnly(false);
   }
 
-  async function handleConfirmDelete(id: string) {
+  async function handleConfirmOwnerDelete(id: string) {
     setActionError(null);
     setDeletingId(id);
     try {
-      await deleteComplaint(id);
+      await deleteComplaintAsOwner(id);
+      onComplaintDeleted(id);
       setConfirmDeleteId(null);
     } catch (err) {
       setActionError(
         err instanceof Error
           ? err.message
           : 'Could not delete this complaint. Please try again.'
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function handleCodeDeleteSubmit(
+    event: FormEvent<HTMLFormElement>,
+    id: string
+  ) {
+    event.preventDefault();
+    setActionError(null);
+    setDeletingId(id);
+    try {
+      await deleteComplaintWithCode(id, codeInput);
+      onComplaintDeleted(id);
+      setCodeDeleteId(null);
+      setCodeInput('');
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Could not verify deletion code. Please check the code and try again.'
       );
     } finally {
       setDeletingId(null);
@@ -295,8 +326,9 @@ export function ComplaintsBoardPage({
 
           <div className="complaints-list">
             {filteredComplaints.map((complaint) => {
-              const isOwner = Boolean(user && user.uid === complaint.ownerId);
-              const isConfirming = confirmDeleteId === complaint.id;
+              const isSameBrowserOwner = ownedComplaintIds.has(complaint.id);
+              const isConfirmingOwner = confirmDeleteId === complaint.id;
+              const isEnteringCode = codeDeleteId === complaint.id;
               const isDeleting = deletingId === complaint.id;
               const primaryTone = getCategoryTone(
                 complaint.categories[0] ?? 'Other'
@@ -367,15 +399,17 @@ export function ComplaintsBoardPage({
                       )}
                     </div>
 
-                    {isOwner && (
-                      <div className="delete-confirm-group">
-                        {isConfirming ? (
+                    <div className="delete-confirm-group">
+                      {isSameBrowserOwner ? (
+                        isConfirmingOwner ? (
                           <>
                             <button
                               type="button"
                               className="btn btn-danger"
                               disabled={isDeleting}
-                              onClick={() => handleConfirmDelete(complaint.id)}
+                              onClick={() =>
+                                handleConfirmOwnerDelete(complaint.id)
+                              }
                             >
                               {isDeleting ? 'Removing...' : 'Confirm delete'}
                             </button>
@@ -392,14 +426,76 @@ export function ComplaintsBoardPage({
                           <button
                             type="button"
                             className="btn btn-danger-ghost"
-                            onClick={() => setConfirmDeleteId(complaint.id)}
+                            onClick={() => {
+                              setActionError(null);
+                              setCodeDeleteId(null);
+                              setConfirmDeleteId(complaint.id);
+                            }}
                           >
                             Delete
                           </button>
-                        )}
-                      </div>
-                    )}
+                        )
+                      ) : !isEnteringCode ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost delete-code-trigger"
+                          onClick={() => {
+                            setActionError(null);
+                            setConfirmDeleteId(null);
+                            setCodeInput('');
+                            setCodeDeleteId(complaint.id);
+                          }}
+                        >
+                          Delete with code
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
+
+                  {isEnteringCode && (
+                    <form
+                      className="code-delete-form"
+                      onSubmit={(e) => handleCodeDeleteSubmit(e, complaint.id)}
+                    >
+                      <label
+                        htmlFor={`delete-code-${complaint.id}`}
+                        className="code-delete-label"
+                      >
+                        Enter one-time deletion code:
+                      </label>
+                      <div className="code-delete-controls">
+                        <input
+                          id={`delete-code-${complaint.id}`}
+                          type="text"
+                          className="text-input code-delete-input"
+                          placeholder="VB-XXXX-XXXX-XXXX"
+                          autoComplete="off"
+                          value={codeInput}
+                          onChange={(e) => setCodeInput(e.target.value)}
+                          disabled={isDeleting}
+                          required
+                        />
+                        <button
+                          type="submit"
+                          className="btn btn-danger"
+                          disabled={isDeleting || !codeInput.trim()}
+                        >
+                          {isDeleting ? 'Verifying...' : 'Delete Post'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={isDeleting}
+                          onClick={() => {
+                            setCodeDeleteId(null);
+                            setCodeInput('');
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </article>
               );
             })}

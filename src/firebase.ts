@@ -1,9 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import {
+  getToken as getFirebaseAppCheckToken,
+  initializeAppCheck,
+  ReCaptchaEnterpriseProvider,
+  ReCaptchaV3Provider,
+  type AppCheck,
+} from 'firebase/app-check';
+import {
   getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut,
+  signInAnonymously,
   type User,
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
@@ -12,6 +17,79 @@ import firebaseConfig from '../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Configure Firebase App Check (reCAPTCHA v3 by default, or reCAPTCHA Enterprise)
+// when VITE_RECAPTCHA_SITE_KEY is provided at build time.
+const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY?.trim() || '';
+const appCheckProviderType =
+  import.meta.env.VITE_APPCHECK_PROVIDER === 'enterprise' ? 'enterprise' : 'v3';
+
+let appCheckInstance: AppCheck | null = null;
+if (recaptchaSiteKey && typeof window !== 'undefined') {
+  const provider =
+    appCheckProviderType === 'enterprise'
+      ? new ReCaptchaEnterpriseProvider(recaptchaSiteKey)
+      : new ReCaptchaV3Provider(recaptchaSiteKey);
+
+  appCheckInstance = initializeAppCheck(app, {
+    provider,
+    isTokenAutoRefreshEnabled: true,
+  });
+}
+
+export const isAppCheckConfigured = Boolean(appCheckInstance);
+
+export async function getAppCheckToken(): Promise<string | null> {
+  if (!appCheckInstance) return null;
+  try {
+    const result = await getFirebaseAppCheckToken(appCheckInstance, false);
+    return result.token || null;
+  } catch (err) {
+    console.warn('App Check token unavailable:', err);
+    return null;
+  }
+}
+
+let pendingAnonymousSignIn: Promise<User> | null = null;
+
+/**
+ * Ensures the browser has a silent Firebase Anonymous Auth session without
+ * showing any login UI. Concurrent calls share a single sign-in promise.
+ */
+export async function ensureAnonymousSession(): Promise<User> {
+  if (auth.currentUser) {
+    return auth.currentUser;
+  }
+
+  if (!pendingAnonymousSignIn) {
+    pendingAnonymousSignIn = signInAnonymously(auth)
+      .then((cred) => cred.user)
+      .catch((err: unknown) => {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        if (code === 'auth/admin-restricted-operation' || code === 'auth/operation-not-allowed') {
+          throw new Error(
+            'Anonymous submissions are not enabled yet in Firebase Authentication. Enable the Anonymous sign-in provider in Firebase Console to allow zero-login posting.'
+          );
+        }
+        throw err instanceof Error
+          ? err
+          : new Error('Unable to start an anonymous session. Please try again.');
+      })
+      .finally(() => {
+        pendingAnonymousSignIn = null;
+      });
+  }
+
+  return pendingAnonymousSignIn;
+}
+
+export async function getAnonymousIdToken(): Promise<string> {
+  const user = await ensureAnonymousSession();
+  return user.getIdToken();
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -28,11 +106,7 @@ export interface FirestoreErrorInfo {
   path: string | null;
   authInfo: {
     userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
     isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: { providerId?: string | null; email?: string | null }[];
   };
 }
 
@@ -47,95 +121,10 @@ export function handleFirestoreError(
     operationType,
     path,
     authInfo: {
-      userId: u?.uid,
-      email: u?.email,
-      emailVerified: u?.emailVerified,
-      isAnonymous: u?.isAnonymous,
-      tenantId: u?.tenantId,
-      providerInfo:
-        u?.providerData?.map((p) => ({
-          providerId: p.providerId,
-          email: p.email,
-        })) || [],
+      userId: u?.uid ?? null,
+      isAnonymous: u?.isAnonymous ?? null,
     },
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
-}
-
-export function getStandaloneUrl(): string {
-  const url = new URL(window.location.href);
-  if (url.hostname === '127.0.0.1') {
-    url.hostname = 'localhost';
-  }
-  return url.toString();
-}
-
-export function isEmbeddedPreview(): boolean {
-  try {
-    return window.self !== window.top;
-  } catch {
-    return true;
-  }
-}
-
-export interface SignInResult {
-  user: User | null;
-  needsStandaloneBrowser: boolean;
-  errorMessage: string | null;
-}
-
-const POPUP_FALLBACK_CODES = new Set([
-  'auth/popup-blocked',
-  'auth/popup-closed-by-user',
-  'auth/cancelled-popup-request',
-  'auth/unauthorized-domain',
-]);
-
-export async function signInWithGoogle(): Promise<SignInResult> {
-  const standaloneUrl = new URL(window.location.href);
-  if (standaloneUrl.hostname === '127.0.0.1') {
-    standaloneUrl.hostname = 'localhost';
-    window.location.replace(standaloneUrl.toString());
-    return { user: null, needsStandaloneBrowser: false, errorMessage: null };
-  }
-
-  try {
-    const provider = new GoogleAuthProvider();
-    const credential = await signInWithPopup(auth, provider);
-    return {
-      user: credential.user,
-      needsStandaloneBrowser: false,
-      errorMessage: null,
-    };
-  } catch (err: unknown) {
-    const code =
-      typeof err === 'object' && err !== null && 'code' in err
-        ? String((err as { code?: unknown }).code)
-        : '';
-
-    if (POPUP_FALLBACK_CODES.has(code) || isEmbeddedPreview()) {
-      return {
-        user: null,
-        needsStandaloneBrowser: true,
-        errorMessage:
-          code === 'auth/unauthorized-domain'
-            ? 'Sign-in is still finishing domain setup or blocked in this frame. Wait a moment and reload, or open the site in a new browser tab.'
-            : 'The sign-in window could not complete here. Open this page in a full browser tab to sign in with Google.',
-      };
-    }
-
-    return {
-      user: null,
-      needsStandaloneBrowser: false,
-      errorMessage:
-        err instanceof Error
-          ? err.message
-          : 'Could not complete Google Sign-In. Please try again.',
-    };
-  }
-}
-
-export async function signOutUser(): Promise<void> {
-  await signOut(auth);
 }

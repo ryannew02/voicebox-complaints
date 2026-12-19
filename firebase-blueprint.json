@@ -2,7 +2,7 @@
   "entities": {
     "Complaint": {
       "title": "Complaint",
-      "description": "A user-submitted public complaint with multiselect categories, optional additional details, and optional photo/video media metadata.",
+      "description": "A public complaint document with multiselect categories, optional details, and media metadata. Stripped of ownerId so anonymous posts cannot be correlated.",
       "type": "object",
       "properties": {
         "categories": {
@@ -31,7 +31,7 @@
         },
         "media": {
           "type": "array",
-          "description": "Metadata for up to 4 attached photos or videos stored in the mediaChunks subcollection.",
+          "description": "Metadata for up to 4 attached photos or videos (max 10 MB total per post) stored in the mediaChunks subcollection.",
           "maxItems": 4,
           "items": {
             "type": "object",
@@ -51,8 +51,8 @@
                 ]
               },
               "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
-              "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 8388608 },
-              "chunkCount": { "type": "integer", "minimum": 1, "maximum": 25 }
+              "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 10485760 },
+              "chunkCount": { "type": "integer", "minimum": 1, "maximum": 30 }
             },
             "required": ["id", "kind", "mimeType", "fileName", "sizeBytes", "chunkCount"]
           }
@@ -67,12 +67,6 @@
           "type": "boolean",
           "description": "Whether the submitter chose to post anonymously."
         },
-        "ownerId": {
-          "type": "string",
-          "description": "Authenticated author UID for ownership verification and deletion.",
-          "minLength": 1,
-          "maxLength": 128
-        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -85,33 +79,46 @@
         "media",
         "authorName",
         "isAnonymous",
-        "ownerId",
         "createdAt"
       ]
     },
     "MediaChunk": {
       "title": "MediaChunk",
-      "description": "Base64-encoded chunk belonging to a photo or video attachment of a complaint.",
+      "description": "Base64-encoded chunk belonging to a photo or video attachment of a complaint (written server-side only).",
       "type": "object",
       "properties": {
         "complaintId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "mediaId": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "chunkIndex": { "type": "integer", "minimum": 0, "maximum": 24 },
+        "chunkIndex": { "type": "integer", "minimum": 0, "maximum": 29 },
         "data": { "type": "string", "minLength": 1, "maxLength": 600000 },
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["complaintId", "mediaId", "chunkIndex", "data", "ownerId", "createdAt"]
+      "required": ["complaintId", "mediaId", "chunkIndex", "data", "createdAt"]
+    },
+    "ComplaintOwner": {
+      "title": "ComplaintOwner",
+      "description": "Server-only private ownership record mapping a complaintId to its silent anonymous UID and SHA-256 deletion code hash.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deleteCodeHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "deleteCodeHash", "createdAt"]
     }
   },
   "firestore": {
     "/complaints/{complaintId}": {
       "schema": "Complaint",
-      "description": "Publicly readable collection of submitted complaints; authenticated users may create their own and delete only their own entries."
+      "description": "Publicly readable collection of complaints (read-only for clients; all creates/deletes handled by server.js via Admin SDK)."
     },
     "/complaints/{complaintId}/mediaChunks/{chunkId}": {
       "schema": "MediaChunk",
-      "description": "Publicly readable media chunks for complaint attachments; only the parent complaint owner may create or delete chunks."
+      "description": "Publicly readable media chunks for complaint attachments (read-only for clients; written/deleted by server.js via Admin SDK)."
+    },
+    "/complaintOwners/{complaintId}": {
+      "schema": "ComplaintOwner",
+      "description": "Strictly server-only private ownership and SHA-256 deletion code hash records (denied to all clients)."
     }
   }
 }

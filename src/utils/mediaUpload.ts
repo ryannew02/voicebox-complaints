@@ -27,25 +27,6 @@ export function formatFileSize(bytes: number): string {
   return `${mb.toFixed(1)} MB`;
 }
 
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const slice = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...slice);
-  }
-  return btoa(binary);
-}
-
-function splitBase64IntoChunks(base64: string): string[] {
-  const chunks: string[] = [];
-  for (let i = 0; i < base64.length; i += VALIDATION.MEDIA_CHUNK_CHARS) {
-    chunks.push(base64.slice(i, i + VALIDATION.MEDIA_CHUNK_CHARS));
-  }
-  return chunks;
-}
-
 export function base64ChunksToBlobUrl(chunks: string[], mimeType: string): string {
   const base64 = chunks.join('');
   const binary = atob(base64);
@@ -96,7 +77,7 @@ async function compressImageBlob(file: File): Promise<{ blob: Blob; mimeType: st
     { maxSide: 840, quality: 0.62 },
   ];
 
-  const targetMime = file.type === 'image/png' ? 'image/jpeg' : 'image/jpeg';
+  const targetMime = 'image/jpeg';
 
   for (const attempt of attempts) {
     const scale = Math.min(1, attempt.maxSide / Math.max(img.width, img.height));
@@ -116,7 +97,7 @@ async function compressImageBlob(file: File): Promise<{ blob: Blob; mimeType: st
     ctx.drawImage(img, 0, 0, width, height);
 
     const compressed = await canvasToBlob(canvas, targetMime, attempt.quality);
-    if (compressed && compressed.size <= 1.8 * 1024 * 1024) {
+    if (compressed && compressed.size <= 2 * 1024 * 1024) {
       return { blob: compressed, mimeType: targetMime };
     }
   }
@@ -143,7 +124,7 @@ export async function prepareMediaFile(file: File): Promise<PreparedMediaFile> {
   if (isImage) {
     if (file.size > VALIDATION.IMAGE_MAX_RAW_BYTES) {
       throw new Error(
-        `Image "${file.name}" exceeds the ${formatFileSize(VALIDATION.IMAGE_MAX_RAW_BYTES)} upload limit.`
+        `Image "${file.name}" exceeds the ${formatFileSize(VALIDATION.IMAGE_MAX_RAW_BYTES)} raw upload limit.`
       );
     }
     const compressed = await compressImageBlob(file);
@@ -152,19 +133,9 @@ export async function prepareMediaFile(file: File): Promise<PreparedMediaFile> {
   } else {
     if (file.size > VALIDATION.VIDEO_MAX_BYTES) {
       throw new Error(
-        `Video "${file.name}" is ${formatFileSize(file.size)}. Please keep videos under ${formatFileSize(VALIDATION.VIDEO_MAX_BYTES)}.`
+        `Video "${file.name}" is ${formatFileSize(file.size)}. Total media per post must stay within ${formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)}.`
       );
     }
-  }
-
-  const buffer = await finalBlob.arrayBuffer();
-  const base64 = arrayBufferToBase64(buffer);
-  const chunks = splitBase64IntoChunks(base64);
-
-  if (chunks.length === 0 || chunks.length > VALIDATION.MEDIA_MAX_CHUNKS) {
-    throw new Error(
-      `File "${file.name}" could not be packaged for upload. Please choose a smaller file.`
-    );
   }
 
   return {
@@ -173,7 +144,7 @@ export async function prepareMediaFile(file: File): Promise<PreparedMediaFile> {
     mimeType: finalMime,
     fileName: sanitizeFileName(file.name),
     sizeBytes: finalBlob.size,
-    chunks,
+    blob: finalBlob,
     previewUrl: URL.createObjectURL(finalBlob),
   };
 }

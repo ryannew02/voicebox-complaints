@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { subscribeToComplaints } from './complaintsService';
+import { onAuthStateChanged } from 'firebase/auth';
+import {
+  fetchOwnedComplaintIds,
+  subscribeToComplaints,
+} from './complaintsService';
 import { AboutPage } from './components/AboutPage';
 import { ComplaintsBoardPage } from './components/ComplaintsBoardPage';
 import { SubmitComplaintPage } from './components/SubmitComplaintPage';
-import {
-  auth,
-  getStandaloneUrl,
-  signInWithGoogle,
-  signOutUser,
-  type SignInResult,
-} from './firebase';
+import { auth } from './firebase';
 import { type Complaint } from './types';
 
 type PageRoute = 'submit' | 'board' | 'about';
@@ -36,12 +33,9 @@ export function App() {
   const [route, setRoute] = useState<PageRoute>(() =>
     getRouteFromPath(window.location.pathname)
   );
-  const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [authBanner, setAuthBanner] = useState<{
-    message: string;
-    needsStandalone: boolean;
-  } | null>(null);
+  const [ownedComplaintIds, setOwnedComplaintIds] = useState<Set<string>>(
+    () => new Set()
+  );
 
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [complaintsLoading, setComplaintsLoading] = useState(true);
@@ -88,19 +82,28 @@ export function App() {
       } else {
         metaDesc.setAttribute(
           'content',
-          'Report water and utility issues with multiselect categories, details, and photo or video evidence on VoiceBox.'
+          'Report water and utility issues instantly without logging in — multiselect categories, details, and photo or video evidence on VoiceBox.'
         );
       }
     }
   }, [route]);
 
+  // Silently restore same-browser ownership if this browser already has an anonymous session
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthLoading(false);
-      if (nextUser) {
-        setAuthBanner(null);
+      if (!nextUser) {
+        setOwnedComplaintIds(new Set());
+        return;
       }
+      void fetchOwnedComplaintIds().then((ids) => {
+        if (ids.length > 0) {
+          setOwnedComplaintIds((prev) => {
+            const merged = new Set(prev);
+            for (const id of ids) merged.add(id);
+            return merged;
+          });
+        }
+      });
     });
     return () => unsubAuth();
   }, []);
@@ -121,25 +124,21 @@ export function App() {
     return () => unsubComplaints();
   }, []);
 
-  const handleSignIn = useCallback(async (): Promise<SignInResult> => {
-    setAuthBanner(null);
-    const result = await signInWithGoogle();
-    if (!result.user && result.errorMessage) {
-      setAuthBanner({
-        message: result.errorMessage,
-        needsStandalone: result.needsStandaloneBrowser,
-      });
-    }
-    return result;
+  const handleComplaintCreated = useCallback((complaintId: string) => {
+    setOwnedComplaintIds((prev) => {
+      const next = new Set(prev);
+      next.add(complaintId);
+      return next;
+    });
   }, []);
 
-  async function handleHeaderSignIn() {
-    await handleSignIn();
-  }
-
-  async function handleSignOut() {
-    await signOutUser();
-  }
+  const handleComplaintDeleted = useCallback((complaintId: string) => {
+    setOwnedComplaintIds((prev) => {
+      const next = new Set(prev);
+      next.delete(complaintId);
+      return next;
+    });
+  }, []);
 
   return (
     <div className="app-shell">
@@ -208,38 +207,18 @@ export function App() {
             </a>
           </nav>
 
-          <div className="auth-controls">
-            {authLoading ? null : user ? (
-              <>
-                <span
-                  className="user-chip"
-                  title={user.displayName || 'Signed in'}
-                >
-                  {user.displayName || 'Signed in'}
-                </span>
-                <button
-                  type="button"
-                  id="header-signout-btn"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleSignOut}
-                >
-                  Sign out
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                id="header-signin-btn"
-                className="btn btn-secondary btn-sm"
-                onClick={handleHeaderSignIn}
-              >
-                Sign in with Google
-              </button>
-            )}
+          <div className="header-badge-wrap">
+            <span className="no-login-pill" title="Post immediately with zero sign-in">
+              No login required
+            </span>
           </div>
         </div>
 
-        <div className="disclaimer-strip" role="note" aria-label="Independence disclaimer">
+        <div
+          className="disclaimer-strip"
+          role="note"
+          aria-label="Independence disclaimer"
+        >
           <div className="disclaimer-strip-inner">
             <span className="disclaimer-pill">Independent</span>
             <span>
@@ -255,34 +234,10 @@ export function App() {
       </header>
 
       <main className="main-content">
-        {authBanner && route !== 'submit' && (
-          <div
-            className="alert alert-error"
-            role="alert"
-            style={{ marginBottom: '1.25rem' }}
-          >
-            <span className="alert-title">Sign-in required</span>
-            <span>{authBanner.message}</span>
-            {authBanner.needsStandalone && (
-              <div className="alert-actions">
-                <a
-                  href={getStandaloneUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary btn-sm"
-                >
-                  Open in Browser to Sign In
-                </a>
-              </div>
-            )}
-          </div>
-        )}
-
         {route === 'submit' ? (
           <SubmitComplaintPage
-            user={user}
             totalComplaints={complaints.length}
-            onRequestSignIn={handleSignIn}
+            onComplaintCreated={handleComplaintCreated}
             onNavigateBoard={() => navigate('board')}
             onNavigateAbout={() => navigate('about')}
           />
@@ -291,7 +246,8 @@ export function App() {
             complaints={complaints}
             loading={complaintsLoading}
             loadError={complaintsError}
-            user={user}
+            ownedComplaintIds={ownedComplaintIds}
+            onComplaintDeleted={handleComplaintDeleted}
             onNavigateSubmit={() => navigate('submit')}
           />
         ) : (

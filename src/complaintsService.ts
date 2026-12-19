@@ -1,19 +1,20 @@
-import { type User } from 'firebase/auth';
 import {
   collection,
-  deleteDoc,
-  doc,
-  getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
-  serverTimestamp,
-  setDoc,
   Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  auth,
+  db,
+  getAnonymousIdToken,
+  getAppCheckToken,
+  handleFirestoreError,
+  OperationType,
+} from './firebase';
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   COMPLAINT_CATEGORIES,
@@ -21,9 +22,10 @@ import {
   type Complaint,
   type ComplaintCategory,
   type ComplaintMediaMeta,
+  type CreateComplaintResult,
   type NewComplaintInput,
 } from './types';
-import { base64ChunksToBlobUrl } from './utils/mediaUpload';
+import { base64ChunksToBlobUrl, formatFileSize } from './utils/mediaUpload';
 
 const COMPLAINTS_COLLECTION = 'complaints';
 const MEDIA_CHUNKS_SUBCOLLECTION = 'mediaChunks';
@@ -129,7 +131,6 @@ export function subscribeToComplaints(
               ? data.authorName
               : 'Anonymous',
           isAnonymous: Boolean(data.isAnonymous),
-          ownerId: typeof data.ownerId === 'string' ? data.ownerId : '',
           createdAt,
         };
       });
@@ -151,9 +152,8 @@ export function subscribeToComplaints(
 
 export async function createComplaint(
   input: NewComplaintInput,
-  user: User,
-  onProgress?: (completed: number, total: number) => void
-): Promise<string> {
+  onProgress?: (percent: number) => void
+): Promise<CreateComplaintResult> {
   const uniqueCategories = Array.from(new Set(input.categories)).filter(
     isValidCategory
   );
@@ -177,99 +177,164 @@ export async function createComplaint(
     );
   }
 
-  const isAnonymous = Boolean(input.isAnonymous);
-  const rawAuthor = isAnonymous
-    ? 'Anonymous'
-    : input.authorName.trim() || user.displayName?.trim() || 'Community Member';
-  const authorName = rawAuthor.slice(0, VALIDATION.AUTHOR_MAX);
-
-  const mediaMetas: ComplaintMediaMeta[] = input.media.map((file) => ({
-    id: file.id,
-    kind: file.kind,
-    mimeType: file.mimeType,
-    fileName: file.fileName.slice(0, VALIDATION.MEDIA_FILENAME_MAX),
-    sizeBytes: file.sizeBytes,
-    chunkCount: file.chunks.length,
-  }));
-
-  const complaintRef = doc(collection(db, COMPLAINTS_COLLECTION));
-  const complaintId = complaintRef.id;
-
-  const totalChunks = input.media.reduce((sum, f) => sum + f.chunks.length, 0);
-  const totalSteps = 1 + totalChunks;
-  let completedSteps = 0;
-
-  try {
-    await setDoc(complaintRef, {
-      categories: uniqueCategories,
-      details,
-      media: mediaMetas,
-      authorName,
-      isAnonymous,
-      ownerId: user.uid,
-      createdAt: serverTimestamp(),
-    });
-    completedSteps += 1;
-    onProgress?.(completedSteps, totalSteps);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, COMPLAINTS_COLLECTION);
-  }
-
-  const writtenChunkRefs: ReturnType<typeof doc>[] = [];
-  const chunkTasks: Array<{
-    mediaId: string;
-    chunkIndex: number;
-    data: string;
-  }> = [];
-
-  for (const file of input.media) {
-    file.chunks.forEach((chunkData, idx) => {
-      chunkTasks.push({
-        mediaId: file.id,
-        chunkIndex: idx,
-        data: chunkData,
-      });
-    });
-  }
-
-  try {
-    const BATCH_CONCURRENCY = 4;
-    for (let i = 0; i < chunkTasks.length; i += BATCH_CONCURRENCY) {
-      const slice = chunkTasks.slice(i, i + BATCH_CONCURRENCY);
-      await Promise.all(
-        slice.map(async (task) => {
-          const chunkId = `${task.mediaId}_${task.chunkIndex}`;
-          const chunkRef = doc(
-            db,
-            COMPLAINTS_COLLECTION,
-            complaintId,
-            MEDIA_CHUNKS_SUBCOLLECTION,
-            chunkId
-          );
-          await setDoc(chunkRef, {
-            complaintId,
-            mediaId: task.mediaId,
-            chunkIndex: task.chunkIndex,
-            data: task.data,
-            ownerId: user.uid,
-            createdAt: serverTimestamp(),
-          });
-          writtenChunkRefs.push(chunkRef);
-          completedSteps += 1;
-          onProgress?.(completedSteps, totalSteps);
-        })
-      );
-    }
-    return complaintId;
-  } catch (err) {
-    // Clean up partially uploaded chunks and parent complaint so no broken record remains.
-    await Promise.allSettled(writtenChunkRefs.map((ref) => deleteDoc(ref)));
-    await deleteDoc(complaintRef).catch(() => undefined);
-    handleFirestoreError(
-      err,
-      OperationType.CREATE,
-      `${COMPLAINTS_COLLECTION}/${complaintId}/${MEDIA_CHUNKS_SUBCOLLECTION}`
+  const totalMediaBytes = input.media.reduce((sum, f) => sum + f.sizeBytes, 0);
+  if (totalMediaBytes > VALIDATION.MEDIA_MAX_TOTAL_BYTES) {
+    throw new Error(
+      `Total media size (${formatFileSize(totalMediaBytes)}) exceeds the ${formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)} limit per post.`
     );
+  }
+
+  const [idToken, appCheckToken] = await Promise.all([
+    getAnonymousIdToken(),
+    getAppCheckToken(),
+  ]);
+
+  const formData = new FormData();
+  formData.append('categories', JSON.stringify(uniqueCategories));
+  formData.append('details', details);
+  formData.append('isAnonymous', String(Boolean(input.isAnonymous)));
+  formData.append(
+    'authorName',
+    input.isAnonymous ? 'Anonymous' : input.authorName.trim().slice(0, VALIDATION.AUTHOR_MAX)
+  );
+  formData.append('website', input.honeypot);
+
+  for (const media of input.media) {
+    const file = new File([media.blob], media.fileName, {
+      type: media.mimeType,
+    });
+    formData.append('media', file);
+  }
+
+  return new Promise<CreateComplaintResult>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/complaints');
+    xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    if (appCheckToken) {
+      xhr.setRequestHeader('X-Firebase-AppCheck', appCheckToken);
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        const pct = Math.min(95, Math.round((event.loaded / event.total) * 95));
+        onProgress?.(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      onProgress?.(100);
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(xhr.responseText || '{}') as Record<string, unknown>;
+      } catch {
+        parsed = {};
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const id = typeof parsed.id === 'string' ? parsed.id : '';
+        const deleteCode =
+          typeof parsed.deleteCode === 'string' ? parsed.deleteCode : '';
+        if (!id || !deleteCode) {
+          reject(new Error('Unexpected response from server. Please try again.'));
+          return;
+        }
+        resolve({ id, deleteCode });
+        return;
+      }
+
+      const serverErr =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : `Could not publish complaint (HTTP ${xhr.status}).`;
+      reject(new Error(serverErr));
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error while submitting your complaint. Please try again.'));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+export async function fetchOwnedComplaintIds(): Promise<string[]> {
+  if (!auth.currentUser) {
+    return [];
+  }
+
+  try {
+    const [idToken, appCheckToken] = await Promise.all([
+      auth.currentUser.getIdToken(),
+      getAppCheckToken(),
+    ]);
+
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${idToken}`,
+    };
+    if (appCheckToken) {
+      headers['X-Firebase-AppCheck'] = appCheckToken;
+    }
+
+    const res = await fetch('/api/my-complaints', { headers });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { complaintIds?: unknown };
+    if (!Array.isArray(data.complaintIds)) return [];
+    return data.complaintIds.filter((id): id is string => typeof id === 'string');
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteComplaintAsOwner(complaintId: string): Promise<void> {
+  const [idToken, appCheckToken] = await Promise.all([
+    getAnonymousIdToken(),
+    getAppCheckToken(),
+  ]);
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${idToken}`,
+  };
+  if (appCheckToken) {
+    headers['X-Firebase-AppCheck'] = appCheckToken;
+  }
+
+  const res = await fetch(`/api/complaints/${encodeURIComponent(complaintId)}`, {
+    method: 'DELETE',
+    headers,
+  });
+
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'Could not delete this complaint.');
+  }
+}
+
+export async function deleteComplaintWithCode(
+  complaintId: string,
+  deleteCode: string
+): Promise<void> {
+  const trimmedCode = deleteCode.trim();
+  if (!trimmedCode) {
+    throw new Error('Please enter your deletion code.');
+  }
+
+  const appCheckToken = await getAppCheckToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (appCheckToken) {
+    headers['X-Firebase-AppCheck'] = appCheckToken;
+  }
+
+  const res = await fetch(`/api/complaints/${encodeURIComponent(complaintId)}`, {
+    method: 'DELETE',
+    headers,
+    body: JSON.stringify({ deleteCode: trimmedCode }),
+  });
+
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'Invalid deletion code or complaint not found.');
   }
 }
 
@@ -291,15 +356,18 @@ export function subscribeToComplaintMedia(
   }
 
   const createdUrls = new Map<string, string>();
-  const chunksCol = collection(
-    db,
-    COMPLAINTS_COLLECTION,
-    complaintId,
-    MEDIA_CHUNKS_SUBCOLLECTION
+  const chunksQuery = query(
+    collection(
+      db,
+      COMPLAINTS_COLLECTION,
+      complaintId,
+      MEDIA_CHUNKS_SUBCOLLECTION
+    ),
+    limit(50)
   );
 
   const unsub = onSnapshot(
-    chunksCol,
+    chunksQuery,
     (snapshot) => {
       const byMedia = new Map<string, Array<{ index: number; data: string }>>();
       for (const docSnap of snapshot.docs) {
@@ -352,24 +420,4 @@ export function subscribeToComplaintMedia(
     }
     createdUrls.clear();
   };
-}
-
-export async function deleteComplaint(complaintId: string): Promise<void> {
-  const path = `${COMPLAINTS_COLLECTION}/${complaintId}`;
-  try {
-    const chunksSnap = await getDocs(
-      collection(
-        db,
-        COMPLAINTS_COLLECTION,
-        complaintId,
-        MEDIA_CHUNKS_SUBCOLLECTION
-      )
-    );
-    if (!chunksSnap.empty) {
-      await Promise.all(chunksSnap.docs.map((d) => deleteDoc(d.ref)));
-    }
-    await deleteDoc(doc(db, COMPLAINTS_COLLECTION, complaintId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
 }
