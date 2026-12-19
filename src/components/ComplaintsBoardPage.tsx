@@ -190,6 +190,13 @@ export function ComplaintsBoardPage({
         </div>
       </div>
 
+      <div className="water-safety-banner" role="note" style={{ marginBottom: '1.25rem' }}>
+        <span className="water-safety-badge">
+          {TRANSLATIONS[language].disclaimer.waterSafetyBadge}
+        </span>
+        <span>{TRANSLATIONS[language].disclaimer.waterSafetyText}</span>
+      </div>
+
       <div
         className="board-controls"
         role="region"

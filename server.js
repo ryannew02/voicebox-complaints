@@ -22,6 +22,7 @@ import {
   validateComplaintId,
   validateDeleteCodeInput,
   validateReportRequest,
+  validateUserGeminiKey,
 } from './serverSecurity.js';
 import { decodeVoiceComplaint } from './voiceDecoder.js';
 
@@ -213,6 +214,40 @@ async function verifyOptionalBearerUid(req) {
   }
 }
 
+/**
+ * Verifies that the caller is signed in with a non-anonymous Firebase Auth
+ * account (Google Sign-In). Required for Voice Decoding and Community Reports.
+ */
+async function requireSignedInUserMiddleware(req, res, next) {
+  const authHeader = req.header('Authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({
+      error: 'Please sign in with Google to use this feature.',
+    });
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) {
+    return res.status(401).json({
+      error: 'Please sign in with Google to use this feature.',
+    });
+  }
+  try {
+    const decoded = await adminAuth.verifyIdToken(idToken);
+    const provider = decoded.firebase?.sign_in_provider;
+    if (!decoded.uid || provider === 'anonymous') {
+      return res.status(401).json({
+        error: 'Please sign in with Google to unlock voice recording and community reports.',
+      });
+    }
+    req.signedInUid = decoded.uid;
+    return next();
+  } catch {
+    return res.status(401).json({
+      error: 'Your sign-in session expired. Please sign in with Google again.',
+    });
+  }
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -249,7 +284,7 @@ app.use((_req, res, next) => {
       "img-src 'self' blob: data: https://www.google.com",
       "media-src 'self' blob:",
       "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://www.google.com",
-      "frame-src https://www.google.com https://recaptcha.google.com",
+      "frame-src https://www.google.com https://recaptcha.google.com https://*.firebaseapp.com",
       "object-src 'none'",
       "base-uri 'self'",
       "frame-ancestors 'none'",
@@ -268,7 +303,7 @@ app.get('/healthz', (_req, res) => {
   });
 });
 
-// Return complaint IDs created by the caller's current silent anonymous session
+// Return complaint IDs created by the caller's current Firebase session
 app.get('/api/my-complaints', verifyAppCheckMiddleware, async (req, res) => {
   const uid = await verifyOptionalBearerUid(req);
   if (!uid) {
@@ -292,131 +327,181 @@ app.get('/api/my-complaints', verifyAppCheckMiddleware, async (req, res) => {
 });
 
 // Decode a voice transcript into water categories and anonymized complaint details.
+// Locked behind Google Sign-In; any Gemini API call strictly uses the user's own API key.
 // No audio is ever uploaded, logged, or stored.
-app.post('/api/voice/decode', verifyAppCheckMiddleware, async (req, res) => {
-  const clientIp = getClientIp(req);
-  const limitRes = voiceDecodeLimiter.consume(clientIp);
-  if (!limitRes.allowed) {
-    res.setHeader('Retry-After', String(limitRes.retryAfterSec));
-    return res.status(429).json({
-      error: 'Voice decoding rate limit reached. Please wait a moment and try again.',
-    });
-  }
-
-  const rawLang =
-    typeof req.body?.language === 'string'
-      ? req.body.language.trim().toLowerCase()
-      : 'en';
-  const language = ALLOWED_LANGUAGES.has(rawLang) ? rawLang : 'en';
-  const transcript =
-    typeof req.body?.transcript === 'string' ? req.body.transcript : '';
-
-  try {
-    const result = await decodeVoiceComplaint({ transcript, language });
-    if (!result.ok) {
-      return res.status(result.status).json({ error: result.error });
-    }
-    return res.status(200).json(result.data);
-  } catch (err) {
-    console.error('Voice decode error:', err);
-    voiceDecodeLimiter.release(clientIp, limitRes.token);
-    return res.status(500).json({
-      error: 'Could not decode your voice report right now. Please try again.',
-    });
-  }
-});
-
-// Generate an AI community water report for SABESP / government officials
-app.post('/api/reports/summary', verifyAppCheckMiddleware, async (req, res) => {
-  const parsedReq = validateReportRequest(req.body);
-  if (!parsedReq.ok) {
-    return res.status(parsedReq.status).json({ error: parsedReq.error });
-  }
-
-  const clientIp = getClientIp(req);
-  const limitRes = reportLimiter.consume(clientIp);
-  if (!limitRes.allowed) {
-    res.setHeader('Retry-After', String(limitRes.retryAfterSec));
-    return res.status(429).json({
-      error:
-        'Report generation rate limit reached. Please wait before requesting another summary.',
-    });
-  }
-
-  const { language, timeframe } = parsedReq.data;
-
-  try {
-    let queryRef = adminDb
-      .collection(COMPLAINTS_COLLECTION)
-      .orderBy('createdAt', 'desc');
-
-    if (timeframe === '7d' || timeframe === '30d') {
-      const days = timeframe === '7d' ? 7 : 30;
-      const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-      queryRef = queryRef.where('createdAt', '>=', Timestamp.fromDate(sinceDate));
+app.post(
+  '/api/voice/decode',
+  verifyAppCheckMiddleware,
+  requireSignedInUserMiddleware,
+  async (req, res) => {
+    const clientIp = getClientIp(req);
+    const limitRes = voiceDecodeLimiter.consume(clientIp);
+    if (!limitRes.allowed) {
+      res.setHeader('Retry-After', String(limitRes.retryAfterSec));
+      return res.status(429).json({
+        error:
+          'Voice decoding rate limit reached. Please wait a moment and try again.',
+      });
     }
 
-    const snap = await queryRef.limit(200).get();
-    const complaints = snap.docs.map((docSnap) => {
-      const data = docSnap.data();
-      let createdAt = null;
-      if (data.createdAt instanceof Timestamp) {
-        createdAt = data.createdAt.toDate();
-      } else if (
-        data.createdAt &&
-        typeof data.createdAt.seconds === 'number'
-      ) {
-        createdAt = new Date(data.createdAt.seconds * 1000);
+    const rawUserKey = req.header('X-User-Gemini-Key') || '';
+    const userGeminiKey = validateUserGeminiKey(rawUserKey);
+    if (userGeminiKey === false) {
+      voiceDecodeLimiter.release(clientIp, limitRes.token);
+      return res.status(400).json({
+        error: 'Invalid Gemini API key format. Please check your personal key.',
+      });
+    }
+
+    const rawLang =
+      typeof req.body?.language === 'string'
+        ? req.body.language.trim().toLowerCase()
+        : 'en';
+    const language = ALLOWED_LANGUAGES.has(rawLang) ? rawLang : 'en';
+    const transcript =
+      typeof req.body?.transcript === 'string' ? req.body.transcript : '';
+
+    try {
+      const result = await decodeVoiceComplaint({
+        transcript,
+        language,
+        userGeminiKey,
+      });
+      if (!result.ok) {
+        return res.status(result.status).json({ error: result.error });
       }
-      return {
-        id: docSnap.id,
-        categories: Array.isArray(data.categories)
-          ? data.categories
-          : typeof data.category === 'string'
-            ? [data.category]
-            : ['Other Water Issue'],
-        details:
-          typeof data.details === 'string'
-            ? data.details
-            : typeof data.body === 'string'
-              ? data.body
-              : '',
-        media: Array.isArray(data.media) ? data.media : [],
-        createdAt,
-      };
-    });
-
-    const latestId = complaints[0]?.id || 'empty';
-    const cacheKey = `${language}:${timeframe}:${complaints.length}:${latestId}`;
-    const cached = reportCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      return res.status(200).json(cached.payload);
+      return res.status(200).json(result.data);
+    } catch (err) {
+      console.error('Voice decode error:', err);
+      voiceDecodeLimiter.release(clientIp, limitRes.token);
+      return res.status(500).json({
+        error: 'Could not decode your voice report right now. Please try again.',
+      });
     }
-
-    const summary = await generateCommunityReport({
-      complaints,
-      language,
-      timeframe,
-    });
-
-    reportCache.set(cacheKey, {
-      expiresAt: Date.now() + REPORT_CACHE_TTL_MS,
-      payload: summary,
-    });
-    if (reportCache.size > 30) {
-      const oldestKey = reportCache.keys().next().value;
-      if (oldestKey) reportCache.delete(oldestKey);
-    }
-
-    return res.status(200).json(summary);
-  } catch (err) {
-    console.error('Failed to generate community water report:', err);
-    reportLimiter.release(clientIp, limitRes.token);
-    return res.status(500).json({
-      error: 'Could not generate the community report right now. Please try again.',
-    });
   }
-});
+);
+
+// Generate a community water report for SABESP / government officials.
+// Locked behind Google Sign-In; any Gemini API call strictly uses the user's own API key.
+app.post(
+  '/api/reports/summary',
+  verifyAppCheckMiddleware,
+  requireSignedInUserMiddleware,
+  async (req, res) => {
+    const parsedReq = validateReportRequest(req.body);
+    if (!parsedReq.ok) {
+      return res.status(parsedReq.status).json({ error: parsedReq.error });
+    }
+
+    const rawUserKey = req.header('X-User-Gemini-Key') || '';
+    const userGeminiKey = validateUserGeminiKey(rawUserKey);
+    if (userGeminiKey === false) {
+      return res.status(400).json({
+        error: 'Invalid Gemini API key format. Please check your personal key.',
+      });
+    }
+
+    const clientIp = getClientIp(req);
+    const limitRes = reportLimiter.consume(clientIp);
+    if (!limitRes.allowed) {
+      res.setHeader('Retry-After', String(limitRes.retryAfterSec));
+      return res.status(429).json({
+        error:
+          'Report generation rate limit reached. Please wait before requesting another summary.',
+      });
+    }
+
+    const { language, timeframe } = parsedReq.data;
+
+    try {
+      let queryRef = adminDb
+        .collection(COMPLAINTS_COLLECTION)
+        .orderBy('createdAt', 'desc');
+
+      if (timeframe === '7d' || timeframe === '30d') {
+        const days = timeframe === '7d' ? 7 : 30;
+        const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+        queryRef = queryRef.where(
+          'createdAt',
+          '>=',
+          Timestamp.fromDate(sinceDate)
+        );
+      }
+
+      const snap = await queryRef.limit(200).get();
+      const complaints = snap.docs.map((docSnap) => {
+        const data = docSnap.data();
+        let createdAt = null;
+        if (data.createdAt instanceof Timestamp) {
+          createdAt = data.createdAt.toDate();
+        } else if (
+          data.createdAt &&
+          typeof data.createdAt.seconds === 'number'
+        ) {
+          createdAt = new Date(data.createdAt.seconds * 1000);
+        }
+        return {
+          id: docSnap.id,
+          categories: Array.isArray(data.categories)
+            ? data.categories
+            : typeof data.category === 'string'
+              ? [data.category]
+              : ['Other Water Issue'],
+          details:
+            typeof data.details === 'string'
+              ? data.details
+              : typeof data.body === 'string'
+                ? data.body
+                : '',
+          media: Array.isArray(data.media) ? data.media : [],
+          createdAt,
+        };
+      });
+
+      const latestId = complaints[0]?.id || 'empty';
+      const cacheKey = `${language}:${timeframe}:${complaints.length}:${latestId}`;
+
+      // Only serve shared cache when no personal Gemini API key is supplied
+      if (!userGeminiKey) {
+        const cached = reportCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+          return res.status(200).json(cached.payload);
+        }
+      }
+
+      const result = await generateCommunityReport({
+        complaints,
+        language,
+        timeframe,
+        userGeminiKey,
+      });
+
+      if (!result.ok) {
+        return res.status(result.status).json({ error: result.error });
+      }
+
+      if (!userGeminiKey) {
+        reportCache.set(cacheKey, {
+          expiresAt: Date.now() + REPORT_CACHE_TTL_MS,
+          payload: result.data,
+        });
+        if (reportCache.size > 30) {
+          const oldestKey = reportCache.keys().next().value;
+          if (oldestKey) reportCache.delete(oldestKey);
+        }
+      }
+
+      return res.status(200).json(result.data);
+    } catch (err) {
+      console.error('Failed to generate community water report:', err);
+      reportLimiter.release(clientIp, limitRes.token);
+      return res.status(500).json({
+        error:
+          'Could not generate the community report right now. Please try again.',
+      });
+    }
+  }
+);
 
 // Create a new public water complaint (rate-limited, honeypot-checked, validated, privacy-hardened)
 app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {

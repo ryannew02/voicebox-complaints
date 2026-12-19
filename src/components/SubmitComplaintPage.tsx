@@ -7,7 +7,12 @@ import {
   type FormEvent,
 } from 'react';
 import { createComplaint } from '../complaintsService';
-import { getCategoryLabel, TRANSLATIONS } from '../i18n/translations';
+import { type SignInResult } from '../firebase';
+import {
+  getBcp47ForLanguage,
+  getCategoryLabel,
+  TRANSLATIONS,
+} from '../i18n/translations';
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   CATEGORY_METADATA,
@@ -18,24 +23,39 @@ import {
 } from '../types';
 import { formatFileSize, prepareMediaFile } from '../utils/mediaUpload';
 import { VoiceComplaintRecorder } from './VoiceComplaintRecorder';
+import { WaterCategoryCard } from './WaterCategoryCard';
 
 interface SubmitComplaintPageProps {
   language: SupportedLanguage;
+  isSignedIn: boolean;
+  userGeminiKey: string;
+  onUpdateGeminiKey: (nextKey: string) => void;
+  onRequestSignIn: () => Promise<SignInResult>;
   onComplaintCreated: (complaintId: string) => void;
   onNavigateBoard: () => void;
 }
 
 export function SubmitComplaintPage({
   language,
+  isSignedIn,
+  userGeminiKey,
+  onUpdateGeminiKey,
+  onRequestSignIn,
   onComplaintCreated,
   onNavigateBoard,
 }: SubmitComplaintPageProps) {
   const t = TRANSLATIONS[language].submit;
   const catStrings = TRANSLATIONS[language].categories;
+  const speechSynthSupported =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance !== 'undefined';
 
   const [selectedCategories, setSelectedCategories] = useState<
     ComplaintCategory[]
   >([]);
+  const [speakingCategory, setSpeakingCategory] =
+    useState<ComplaintCategory | null>(null);
   const [details, setDetails] = useState('');
   const [mediaFiles, setMediaFiles] = useState<PreparedMediaFile[]>([]);
   const [processingMedia, setProcessingMedia] = useState(false);
@@ -44,7 +64,6 @@ export function SubmitComplaintPage({
 
   const [isAnonymous, setIsAnonymous] = useState(true);
   const [authorName, setAuthorName] = useState('');
-  // Invisible honeypot field to silently trap automated bots
   const [honeypot, setHoneypot] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -67,13 +86,49 @@ export function SubmitComplaintPage({
       for (const file of mediaFilesRef.current) {
         URL.revokeObjectURL(file.previewUrl);
       }
+      if (speechSynthSupported) {
+        window.speechSynthesis.cancel();
+      }
     };
-  }, []);
+  }, [speechSynthSupported]);
+
+  // Stop any playing speech cleanly when the user switches UI languages
+  useEffect(() => {
+    if (speechSynthSupported) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingCategory(null);
+  }, [language, speechSynthSupported]);
 
   function toggleCategory(cat: ComplaintCategory) {
     setSelectedCategories((prev) =>
       prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
     );
+  }
+
+  function handleSpeakCategory(cat: ComplaintCategory) {
+    if (!speechSynthSupported) return;
+
+    if (speakingCategory === cat) {
+      window.speechSynthesis.cancel();
+      setSpeakingCategory(null);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const label = catStrings[cat];
+    const utterance = new window.SpeechSynthesisUtterance(label);
+    utterance.lang = getBcp47ForLanguage(language);
+    utterance.rate = 0.95;
+
+    utterance.onstart = () => setSpeakingCategory(cat);
+    utterance.onend = () =>
+      setSpeakingCategory((current) => (current === cat ? null : current));
+    utterance.onerror = () =>
+      setSpeakingCategory((current) => (current === cat ? null : current));
+
+    setSpeakingCategory(cat);
+    window.speechSynthesis.speak(utterance);
   }
 
   async function handleIncomingFiles(fileList: FileList | null) {
@@ -98,7 +153,10 @@ export function SubmitComplaintPage({
     for (const rawFile of incoming) {
       try {
         const result = await prepareMediaFile(rawFile);
-        if (runningBytes + result.sizeBytes > VALIDATION.MEDIA_MAX_TOTAL_BYTES) {
+        if (
+          runningBytes + result.sizeBytes >
+          VALIDATION.MEDIA_MAX_TOTAL_BYTES
+        ) {
           URL.revokeObjectURL(result.previewUrl);
           errors.push(
             `"${result.fileName}" (${formatFileSize(result.sizeBytes)}): ${t.errMediaLimit(formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES))}`
@@ -252,7 +310,6 @@ export function SubmitComplaintPage({
     <section className="submit-section" aria-labelledby="submit-heading">
       <div className="page-header submit-page-header">
         <h1 id="submit-heading">{t.heading}</h1>
-        <p className="page-lead">{t.lead}</p>
       </div>
 
       <div className="submit-single-column">
@@ -263,7 +320,7 @@ export function SubmitComplaintPage({
             onSubmit={handleSubmit}
             noValidate
           >
-            {/* Invisible honeypot field — off-screen and ignored by humans & screen readers */}
+            {/* Invisible honeypot field */}
             <div className="hp-field" aria-hidden="true">
               <label htmlFor="complaint-website">Website</label>
               <input
@@ -333,16 +390,6 @@ export function SubmitComplaintPage({
               </div>
             )}
 
-            <VoiceComplaintRecorder
-              language={language}
-              disabled={submitting}
-              onDecoded={({ categories, details: decodedDetails }) => {
-                setSelectedCategories(categories);
-                setDetails(decodedDetails);
-                setErrorMessage(null);
-              }}
-            />
-
             <div className="field-group">
               <div className="field-label-row">
                 <span id="categories-group-label" className="field-label">
@@ -366,39 +413,44 @@ export function SubmitComplaintPage({
               </div>
 
               <div
-                className="category-pill-grid"
+                className="category-infographic-grid"
                 role="group"
                 aria-labelledby="categories-group-label"
               >
                 {CATEGORY_METADATA.map((cat) => {
-                  const isSelected = selectedCategories.includes(cat.value);
-                  const slug = cat.value
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, '-');
                   const label = catStrings[cat.value];
                   return (
-                    <button
+                    <WaterCategoryCard
                       key={cat.value}
-                      id={`cat-option-${slug}`}
-                      type="button"
-                      className={`category-pill-btn tone-${cat.tone} ${
-                        isSelected ? 'selected' : ''
-                      }`}
-                      aria-pressed={isSelected}
-                      onClick={() => toggleCategory(cat.value)}
-                    >
-                      <span className="category-dot" aria-hidden="true" />
-                      <span className="category-pill-name">{label}</span>
-                      {isSelected && (
-                        <span className="category-pill-check" aria-hidden="true">
-                          ✓
-                        </span>
-                      )}
-                    </button>
+                      category={cat.value}
+                      label={label}
+                      tone={cat.tone}
+                      isSelected={selectedCategories.includes(cat.value)}
+                      isSpeaking={speakingCategory === cat.value}
+                      speechSupported={speechSynthSupported}
+                      speakAriaLabel={t.speakCategoryAria(label)}
+                      stopSpeakingAriaLabel={t.stopSpeakingAria(label)}
+                      onToggle={() => toggleCategory(cat.value)}
+                      onSpeak={() => handleSpeakCategory(cat.value)}
+                    />
                   );
                 })}
               </div>
             </div>
+
+            <VoiceComplaintRecorder
+              language={language}
+              disabled={submitting}
+              isSignedIn={isSignedIn}
+              userGeminiKey={userGeminiKey}
+              onUpdateGeminiKey={onUpdateGeminiKey}
+              onRequestSignIn={onRequestSignIn}
+              onDecoded={({ categories, details: decodedDetails }) => {
+                setSelectedCategories(categories);
+                setDetails(decodedDetails);
+                setErrorMessage(null);
+              }}
+            />
 
             <div className="field-group">
               <div className="field-label-row">
@@ -469,8 +521,8 @@ export function SubmitComplaintPage({
                 />
                 <div className="dropzone-icon" aria-hidden="true">
                   <svg
-                    width="28"
-                    height="28"
+                    width="24"
+                    height="24"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -491,7 +543,9 @@ export function SubmitComplaintPage({
                       : t.dropzonePrompt}
                 </p>
                 <p className="dropzone-sub">
-                  {t.dropzoneSub(formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES))}
+                  {t.dropzoneSub(
+                    formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)
+                  )}
                 </p>
                 <button
                   type="button"

@@ -13,6 +13,7 @@ import {
   getAnonymousIdToken,
   getAppCheckToken,
   getOptionalAnonymousIdToken,
+  getSignedInUserIdToken,
   handleFirestoreError,
   OperationType,
 } from './firebase';
@@ -43,20 +44,7 @@ function isValidCategory(value: unknown): value is ComplaintCategory {
 
 function normalizeReadCategory(raw: string): ComplaintCategory {
   if (isValidCategory(raw)) return raw;
-  switch (raw) {
-    case 'Leaks & Pipe Damage':
-      return 'Water Leaks & Burst Pipes';
-    case 'Sewage & Sanitation':
-      return 'Sewage & Wastewater';
-    case 'Billing & Metering':
-    case 'Billing':
-      return 'Water Billing & Metering';
-    case 'Customer Service':
-    case 'Service':
-      return 'Water Customer Service';
-    default:
-      return 'Other Water Issue';
-  }
+  return 'Other Water Issue';
 }
 
 function parseMediaMeta(raw: unknown): ComplaintMediaMeta[] {
@@ -128,9 +116,10 @@ export function subscribeToComplaints(
         }
         const categories = Array.from(
           new Set(
-            (rawCategories.length > 0 ? rawCategories : ['Other Water Issue']).map(
-              normalizeReadCategory
-            )
+            (rawCategories.length > 0
+              ? rawCategories
+              : ['Other Water Issue']
+            ).map(normalizeReadCategory)
           )
         );
 
@@ -291,14 +280,24 @@ export async function createComplaint(
 
 export async function generateCommunitySummaryReport(
   language: SupportedLanguage,
-  timeframe: 'all' | '7d' | '30d'
+  timeframe: 'all' | '7d' | '30d',
+  userGeminiKey?: string
 ): Promise<CommunityReportSummary> {
-  const appCheckToken = await getAppCheckToken();
+  const [idToken, appCheckToken] = await Promise.all([
+    getSignedInUserIdToken(),
+    getAppCheckToken(),
+  ]);
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    Authorization: `Bearer ${idToken}`,
   };
   if (appCheckToken) {
     headers['X-Firebase-AppCheck'] = appCheckToken;
+  }
+  const cleanKey = userGeminiKey?.trim();
+  if (cleanKey) {
+    headers['X-User-Gemini-Key'] = cleanKey;
   }
 
   const res = await fetch('/api/reports/summary', {
@@ -324,14 +323,24 @@ export async function generateCommunitySummaryReport(
 
 export async function decodeVoiceTranscript(
   transcript: string,
-  language: SupportedLanguage
+  language: SupportedLanguage,
+  userGeminiKey?: string
 ): Promise<DecodedVoiceReport> {
-  const appCheckToken = await getAppCheckToken();
+  const [idToken, appCheckToken] = await Promise.all([
+    getSignedInUserIdToken(),
+    getAppCheckToken(),
+  ]);
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    Authorization: `Bearer ${idToken}`,
   };
   if (appCheckToken) {
     headers['X-Firebase-AppCheck'] = appCheckToken;
+  }
+  const cleanKey = userGeminiKey?.trim();
+  if (cleanKey) {
+    headers['X-User-Gemini-Key'] = cleanKey;
   }
 
   const res = await fetch('/api/voice/decode', {

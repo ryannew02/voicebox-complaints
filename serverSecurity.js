@@ -3,11 +3,7 @@ import crypto from 'node:crypto';
 export const ALLOWED_CATEGORIES = new Set([
   'Water Outage',
   'Low Water Pressure',
-  'Water Leaks & Burst Pipes',
   'Water Quality',
-  'Sewage & Wastewater',
-  'Water Billing & Metering',
-  'Water Customer Service',
   'Other Water Issue',
 ]);
 
@@ -248,7 +244,7 @@ export function parseAndValidateComplaintPayload(body) {
     return {
       ok: false,
       status: 400,
-      error: 'Please select between 1 and 8 valid water categories.',
+      error: 'Please select between 1 and 4 valid water categories.',
     };
   }
 
@@ -376,4 +372,17 @@ export function validateReportRequest(body) {
       timeframe: rawTimeframe,
     },
   };
+}
+
+/**
+ * Validates an optional user-supplied Gemini API key header (BYOK).
+ * Rejects control characters or oversized values; never logs the key.
+ */
+export function validateUserGeminiKey(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length < 16 || trimmed.length > 256) return false;
+  if (/[\u0000-\u001F\u007F\s]/.test(trimmed)) return false;
+  return trimmed;
 }

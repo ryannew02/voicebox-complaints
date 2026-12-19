@@ -9,17 +9,13 @@
           "type": "array",
           "description": "One or more selected water-related issue categories.",
           "minItems": 1,
-          "maxItems": 8,
+          "maxItems": 4,
           "items": {
             "type": "string",
             "enum": [
               "Water Outage",
               "Low Water Pressure",
-              "Water Leaks & Burst Pipes",
               "Water Quality",
-              "Sewage & Wastewater",
-              "Water Billing & Metering",
-              "Water Customer Service",
               "Other Water Issue"
             ]
           }

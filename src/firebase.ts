@@ -8,7 +8,10 @@ import {
 } from 'firebase/app-check';
 import {
   getAuth,
+  GoogleAuthProvider,
   signInAnonymously,
+  signInWithPopup,
+  signOut,
   type User,
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
@@ -50,11 +53,136 @@ export async function getAppCheckToken(): Promise<string | null> {
   }
 }
 
+// Per-session user Gemini API key storage (sessionStorage only; cleared on sign-out)
+const USER_GEMINI_KEY_STORAGE = 'ondaclara_user_gemini_key';
+
+export function getUserGeminiKey(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.sessionStorage.getItem(USER_GEMINI_KEY_STORAGE) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setUserGeminiKey(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const cleaned = key.trim();
+    if (!cleaned) {
+      window.sessionStorage.removeItem(USER_GEMINI_KEY_STORAGE);
+    } else {
+      window.sessionStorage.setItem(USER_GEMINI_KEY_STORAGE, cleaned);
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export function clearUserGeminiKey(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(USER_GEMINI_KEY_STORAGE);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export function isSignedInNonAnonymous(user: User | null): boolean {
+  return Boolean(user && !user.isAnonymous);
+}
+
+export function getStandaloneUrl(): string {
+  const url = new URL(window.location.href);
+  if (url.hostname === '127.0.0.1') {
+    url.hostname = 'localhost';
+  }
+  return url.toString();
+}
+
+export function isEmbeddedPreview(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export interface SignInResult {
+  user: User | null;
+  needsStandaloneBrowser: boolean;
+  errorMessage: string | null;
+}
+
+const POPUP_FALLBACK_CODES = new Set([
+  'auth/popup-blocked',
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+  'auth/unauthorized-domain',
+]);
+
+export async function signInWithGoogle(): Promise<SignInResult> {
+  const standaloneUrl = new URL(window.location.href);
+  if (standaloneUrl.hostname === '127.0.0.1') {
+    standaloneUrl.hostname = 'localhost';
+    window.location.replace(standaloneUrl.toString());
+    return { user: null, needsStandaloneBrowser: false, errorMessage: null };
+  }
+
+  try {
+    const provider = new GoogleAuthProvider();
+    const credential = await signInWithPopup(auth, provider);
+    return {
+      user: credential.user,
+      needsStandaloneBrowser: false,
+      errorMessage: null,
+    };
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+
+    if (POPUP_FALLBACK_CODES.has(code) || isEmbeddedPreview()) {
+      return {
+        user: null,
+        needsStandaloneBrowser: true,
+        errorMessage:
+          code === 'auth/unauthorized-domain'
+            ? 'Sign-in domain is still finishing setup or blocked in this frame. Open OndaClara in a full browser tab to sign in with Google.'
+            : 'The Google sign-in window could not complete here. Open OndaClara in a full browser tab to sign in.',
+      };
+    }
+
+    return {
+      user: null,
+      needsStandaloneBrowser: false,
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Could not complete Google Sign-In. Please try again.',
+    };
+  }
+}
+
+export async function signOutUser(): Promise<void> {
+  clearUserGeminiKey();
+  await signOut(auth);
+}
+
+export async function getSignedInUserIdToken(): Promise<string> {
+  const u = auth.currentUser;
+  if (!u || u.isAnonymous) {
+    throw new Error('Please sign in with Google to use this feature.');
+  }
+  return u.getIdToken();
+}
+
 let pendingAnonymousSignIn: Promise<User> | null = null;
 
 /**
- * Ensures the browser has a silent Firebase Anonymous Auth session without
- * showing any login UI. Concurrent calls share a single sign-in promise.
+ * Ensures the browser has a silent Firebase session without showing login UI.
+ * Used only for standard zero-login complaint posting when not signed in with Google.
  */
 export async function ensureAnonymousSession(): Promise<User> {
   if (auth.currentUser) {
@@ -64,20 +192,6 @@ export async function ensureAnonymousSession(): Promise<User> {
   if (!pendingAnonymousSignIn) {
     pendingAnonymousSignIn = signInAnonymously(auth)
       .then((cred) => cred.user)
-      .catch((err: unknown) => {
-        const code =
-          typeof err === 'object' && err !== null && 'code' in err
-            ? String((err as { code?: unknown }).code)
-            : '';
-        if (code === 'auth/admin-restricted-operation' || code === 'auth/operation-not-allowed') {
-          throw new Error(
-            'Anonymous submissions are not enabled yet in Firebase Authentication. Enable the Anonymous sign-in provider in Firebase Console to allow zero-login posting.'
-          );
-        }
-        throw err instanceof Error
-          ? err
-          : new Error('Unable to start an anonymous session. Please try again.');
-      })
       .finally(() => {
         pendingAnonymousSignIn = null;
       });
@@ -91,18 +205,14 @@ export async function getAnonymousIdToken(): Promise<string> {
   return user.getIdToken();
 }
 
-/**
- * Attempts to obtain a silent Firebase Anonymous Auth ID token.
- * If the Anonymous provider is not yet enabled in Firebase Console, returns null
- * so zero-login posting still succeeds via server-side rate limiting and one-time
- * deletion codes instead of blocking the resident.
- */
 export async function getOptionalAnonymousIdToken(): Promise<string | null> {
   try {
+    if (auth.currentUser) {
+      return await auth.currentUser.getIdToken();
+    }
     const user = await ensureAnonymousSession();
     return await user.getIdToken();
-  } catch (err) {
-    console.warn('Silent Anonymous Auth unavailable, proceeding with code-only ownership:', err);
+  } catch {
     return null;
   }
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   fetchOwnedComplaintIds,
   subscribeToComplaints,
@@ -8,7 +8,16 @@ import { AboutPage } from './components/AboutPage';
 import { CommunityReportPage } from './components/CommunityReportPage';
 import { ComplaintsBoardPage } from './components/ComplaintsBoardPage';
 import { SubmitComplaintPage } from './components/SubmitComplaintPage';
-import { auth } from './firebase';
+import {
+  auth,
+  getStandaloneUrl,
+  getUserGeminiKey,
+  isSignedInNonAnonymous,
+  setUserGeminiKey,
+  signInWithGoogle,
+  signOutUser,
+  type SignInResult,
+} from './firebase';
 import {
   BRAND_NAME,
   detectInitialLanguage,
@@ -49,15 +58,25 @@ export function App() {
   const [language, setLanguage] = useState<SupportedLanguage>(() =>
     detectInitialLanguage()
   );
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authBanner, setAuthBanner] = useState<{
+    message: string;
+    needsStandalone: boolean;
+  } | null>(null);
+  const [userGeminiKey, setUserGeminiKeyState] = useState<string>(() =>
+    getUserGeminiKey()
+  );
+
   const [ownedComplaintIds, setOwnedComplaintIds] = useState<Set<string>>(
     () => new Set()
   );
-
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [complaintsLoading, setComplaintsLoading] = useState(true);
   const [complaintsError, setComplaintsError] = useState<string | null>(null);
 
   const t = TRANSLATIONS[language];
+  const isSignedIn = isSignedInNonAnonymous(authUser);
 
   const handleLanguageChange = useCallback((nextLang: SupportedLanguage) => {
     setLanguage(nextLang);
@@ -66,6 +85,29 @@ export function App() {
     } catch {
       // Ignore storage restrictions
     }
+  }, []);
+
+  const handleUpdateGeminiKey = useCallback((nextKey: string) => {
+    setUserGeminiKey(nextKey);
+    setUserGeminiKeyState(nextKey.trim());
+  }, []);
+
+  const handleSignIn = useCallback(async (): Promise<SignInResult> => {
+    setAuthBanner(null);
+    const result = await signInWithGoogle();
+    if (!result.user && result.errorMessage) {
+      setAuthBanner({
+        message: result.errorMessage,
+        needsStandalone: result.needsStandaloneBrowser,
+      });
+    }
+    return result;
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    await signOutUser();
+    setUserGeminiKeyState('');
+    setAuthBanner(null);
   }, []);
 
   const navigate = useCallback((nextRoute: PageRoute) => {
@@ -91,9 +133,13 @@ export function App() {
     document.title = t.pageTitles[route];
   }, [route, language, t]);
 
-  // Silently restore same-browser ownership if this browser already has an anonymous session
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
+      setAuthUser(nextUser);
+      setAuthLoading(false);
+      if (isSignedInNonAnonymous(nextUser)) {
+        setAuthBanner(null);
+      }
       if (!nextUser) {
         setOwnedComplaintIds(new Set());
         return;
@@ -255,7 +301,35 @@ export function App() {
                 </button>
               ))}
             </div>
-            <span className="no-login-pill">{t.nav.noLogin}</span>
+
+            {!authLoading &&
+              (isSignedIn && authUser ? (
+                <div className="header-auth-signed-in">
+                  <span
+                    className="user-chip"
+                    title={authUser.displayName || 'Signed in'}
+                  >
+                    {authUser.displayName || 'Signed in'}
+                  </span>
+                  <button
+                    type="button"
+                    id="header-signout-btn"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void handleSignOut()}
+                  >
+                    {t.nav.signOut}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  id="header-signin-btn"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleSignIn()}
+                >
+                  {t.nav.signIn}
+                </button>
+              ))}
           </div>
         </div>
 
@@ -275,9 +349,35 @@ export function App() {
       </header>
 
       <main className="main-content">
+        {authBanner && (
+          <div
+            className="alert alert-error"
+            role="alert"
+            style={{ marginBottom: '1.25rem' }}
+          >
+            <span>{authBanner.message}</span>
+            {authBanner.needsStandalone && (
+              <div className="alert-actions">
+                <a
+                  href={getStandaloneUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-sm"
+                >
+                  {t.auth.openStandaloneBtn}
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+
         {route === 'submit' ? (
           <SubmitComplaintPage
             language={language}
+            isSignedIn={isSignedIn}
+            userGeminiKey={userGeminiKey}
+            onUpdateGeminiKey={handleUpdateGeminiKey}
+            onRequestSignIn={handleSignIn}
             onComplaintCreated={handleComplaintCreated}
             onNavigateBoard={() => navigate('board')}
           />
@@ -296,6 +396,10 @@ export function App() {
           <CommunityReportPage
             language={language}
             totalComplaints={complaints.length}
+            isSignedIn={isSignedIn}
+            userGeminiKey={userGeminiKey}
+            onUpdateGeminiKey={handleUpdateGeminiKey}
+            onRequestSignIn={handleSignIn}
             onNavigateSubmit={() => navigate('submit')}
           />
         ) : (
@@ -313,6 +417,10 @@ export function App() {
         <div className="footer-inner">
           <p className="footer-brand">
             <strong>{t.disclaimer.footerBrand}</strong>
+          </p>
+          <p className="footer-water-safety">
+            <strong>{t.disclaimer.waterSafetyBadge}:</strong>{' '}
+            {t.disclaimer.waterSafetyText}
           </p>
           <p className="footer-disclaimer">{t.disclaimer.footerText}</p>
         </div>

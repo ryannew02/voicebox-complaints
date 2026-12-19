@@ -10,20 +10,38 @@ export interface TranslationBundle {
     board: string;
     report: string;
     about: string;
-    noLogin: string;
+    signIn: string;
+    signOut: string;
     languageLabel: string;
   };
   disclaimer: {
     badge: string;
     stripPrefix: string;
     stripStrong: string;
+    waterSafetyBadge: string;
+    waterSafetyText: string;
     footerBrand: string;
     footerText: string;
+  };
+  auth: {
+    signInBtn: string;
+    openStandaloneBtn: string;
+    voiceLockedTitle: string;
+    voiceLockedBody: string;
+    reportLockedTitle: string;
+    reportLockedBody: string;
+    geminiKeyTitle: string;
+    geminiKeyHint: string;
+    geminiKeyPlaceholder: string;
+    geminiKeyActiveBadge: string;
+    geminiKeySaveBtn: string;
+    geminiKeyClearBtn: string;
+    geminiKeyGetLink: string;
+    geminiKeyOptionalNote: string;
   };
   categories: Record<ComplaintCategory, string>;
   submit: {
     heading: string;
-    lead: string;
     publishedTitle: string;
     publishedBodyPrefix: string;
     publishedBodySuffix: string;
@@ -37,12 +55,19 @@ export interface TranslationBundle {
     selectOnePlus: string;
     selectedCount: (n: number) => string;
     clearBtn: string;
+    speakCategoryAria: (label: string) => string;
+    stopSpeakingAria: (label: string) => string;
     detailsLabel: string;
     optionalBadge: string;
     detailsPlaceholder: string;
     detailsHint: string;
     mediaLabel: string;
-    filesCounter: (count: number, max: number, used: string, maxSize: string) => string;
+    filesCounter: (
+      count: number,
+      max: number,
+      used: string,
+      maxSize: string
+    ) => string;
     dropzonePreparing: string;
     dropzoneMaxReached: string;
     dropzonePrompt: string;
@@ -114,7 +139,7 @@ export interface TranslationBundle {
     copyReportBtn: string;
     copiedReportBtn: string;
     printReportBtn: string;
-    engineGemini: string;
+    engineGeminiUser: string;
     engineAnalytics: string;
     generatedAtLabel: string;
     statTotal: string;
@@ -194,30 +219,50 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       board: 'Public Complaints',
       report: 'Community Report',
       about: 'About Us',
-      noLogin: 'No login required',
+      signIn: 'Sign in',
+      signOut: 'Sign out',
       languageLabel: 'Language',
     },
     disclaimer: {
-      badge: 'Independent',
-      stripPrefix: 'OndaClara is a community-run water platform and is ',
-      stripStrong: 'not affiliated with or sponsored by SABESP or any government agency',
+      badge: 'INDEPENDENT',
+      stripPrefix: 'OndaClara is a community-run platform and is ',
+      stripStrong:
+        'NOT affiliated with, endorsed by, or sponsored by SABESP or any government agency',
+      waterSafetyBadge: 'Water Safety Warning',
+      waterSafetyText:
+        'Community reports are not laboratory water tests. Any report of clean or clear water — or the absence of water-quality complaints — is NOT an indicator that water is safe to drink.',
       footerBrand: 'OndaClara — Sua voz, Sua comunidade.',
       footerText:
-        'Disclaimer: OndaClara is an independent community initiative and is not affiliated with, endorsed by, or sponsored by SABESP or any municipal, state, or federal government agency.',
+        'Disclaimer: OndaClara is an independent community platform NOT affiliated with, endorsed by, or sponsored by SABESP or any municipal, state, or federal government agency.',
+    },
+    auth: {
+      signInBtn: 'Sign in with Google',
+      openStandaloneBtn: 'Open in Browser to Sign In',
+      voiceLockedTitle: 'Sign in to use Voice Reporting',
+      voiceLockedBody:
+        'You can still submit complaints manually without logging in. Sign in with Google to unlock voice-to-form decoding using your own Gemini tokens.',
+      reportLockedTitle: 'Sign in to generate the Community Report',
+      reportLockedBody:
+        'Sign in with Google to unlock the Community Report generator for SABESP and public authorities. Any Gemini AI requests use your own personal Gemini API key and tokens.',
+      geminiKeyTitle: 'Your Gemini API Key (uses your own tokens)',
+      geminiKeyHint:
+        'Kept only in your browser session (cleared on sign-out, never saved to our database). All Gemini AI requests run on your own token quota.',
+      geminiKeyPlaceholder: 'Paste your Gemini API key (optional)...',
+      geminiKeyActiveBadge: 'Using your Gemini tokens',
+      geminiKeySaveBtn: 'Use Key',
+      geminiKeyClearBtn: 'Clear',
+      geminiKeyGetLink: 'Get a free key in Google AI Studio →',
+      geminiKeyOptionalNote:
+        'Without a personal Gemini key, OndaClara uses its free built-in local summary/classifier (0 tokens used).',
     },
     categories: {
       'Water Outage': 'Water Outage',
       'Low Water Pressure': 'Low Water Pressure',
-      'Water Leaks & Burst Pipes': 'Water Leaks & Burst Pipes',
       'Water Quality': 'Water Quality',
-      'Sewage & Wastewater': 'Sewage & Wastewater',
-      'Water Billing & Metering': 'Water Billing & Metering',
-      'Water Customer Service': 'Water Customer Service',
       'Other Water Issue': 'Other Water Issue',
     },
     submit: {
       heading: 'Report a water issue',
-      lead: 'Pick one or more water categories, add optional details or photos/videos, and post right away — no login needed.',
       publishedTitle: 'Complaint published',
       publishedBodyPrefix: 'Your water report tagged ',
       publishedBodySuffix: ' is now live on the Public Complaints board.',
@@ -231,6 +276,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       selectOnePlus: 'Select 1+',
       selectedCount: (n) => `${n} selected`,
       clearBtn: 'Clear',
+      speakCategoryAria: (label) => `Read "${label}" aloud`,
+      stopSpeakingAria: (label) => `Stop reading "${label}"`,
       detailsLabel: 'Additional details',
       optionalBadge: 'Optional',
       detailsPlaceholder:
@@ -259,9 +306,12 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       publishingBtn: 'Publishing...',
       submitBtn: 'Submit Complaint',
       errSelectCategory: 'Please select at least one water category.',
-      errDetailsLength: (max) => `Additional details must be ${max} characters or fewer.`,
-      errMediaLimit: (max) => `Total media size exceeds the ${max} limit per post.`,
-      errMediaProcessing: 'Please wait while your photos or videos finish preparing.',
+      errDetailsLength: (max) =>
+        `Additional details must be ${max} characters or fewer.`,
+      errMediaLimit: (max) =>
+        `Total media size exceeds the ${max} limit per post.`,
+      errMediaProcessing:
+        'Please wait while your photos or videos finish preparing.',
     },
     board: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -287,7 +337,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       resetFiltersBtn: 'Reset Filters',
       showingMeta: (shown, total, catCount) =>
         `Showing ${shown} of ${total} ${total === 1 ? 'report' : 'reports'}${
-          catCount > 0 ? ` · ${catCount} ${catCount === 1 ? 'category' : 'categories'}` : ''
+          catCount > 0
+            ? ` · ${catCount} ${catCount === 1 ? 'category' : 'categories'}`
+            : ''
         }`,
       clearFiltersBtn: 'Clear filters',
       noDetailsPlaceholder: 'No additional details provided.',
@@ -306,18 +358,18 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     report: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Community Report for Government & SABESP',
-      lead: 'Automatically summarizes all public water complaints into a clear, formal report on behalf of residents.',
+      lead: 'Summarizes all public water complaints into a clear, formal report on behalf of residents.',
       timeframeLabel: 'Timeframe',
       timeframeAll: 'All recorded reports',
       timeframe30d: 'Last 30 days',
       timeframe7d: 'Last 7 days',
-      generateBtn: 'Refresh Report',
+      generateBtn: 'Generate Report',
       generatingBtn: 'Generating report...',
       copyReportBtn: 'Copy Formal Report',
       copiedReportBtn: 'Copied!',
       printReportBtn: 'Print / Save PDF',
-      engineGemini: 'AI Summary (Gemini)',
-      engineAnalytics: 'OndaClara Civic Summary',
+      engineGeminiUser: 'Gemini AI (Your Tokens)',
+      engineAnalytics: 'OndaClara Built-In Summary (0 Tokens)',
       generatedAtLabel: 'Generated',
       statTotal: 'Resident Reports',
       statTopIssue: 'Primary Issue',
@@ -341,7 +393,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       eyebrow: 'About OndaClara',
       heroTitle: 'Sua voz, Sua comunidade.',
       heroLead:
-        'OndaClara is an independent community water ledger built so residents can document water outages, leaks, water quality issues, and sanitation disruptions clearly, visually, and collectively.',
+        'OndaClara is an independent community water ledger built so residents can document water outages, low pressure, and water quality issues clearly, visually, and collectively.',
       reportIssueCta: 'Report a Water Issue',
       viewReportsCta: (count) =>
         `View ${count} ${count === 1 ? 'Public Report' : 'Public Reports'}`,
@@ -349,24 +401,24 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       problemBadge: 'The Problem',
       problemTitle: 'Water disruptions vanish inside closed service queues',
       problemBody:
-        'When neighborhoods face water shutoffs, low pressure, burst pipes, discolored tap water, sewage overflows, or sudden water bill spikes, complaints usually disappear into private portals with zero public visibility.',
+        'When neighborhoods face water shutoffs, low pressure, or discolored tap water, complaints usually disappear into private portals with zero public visibility.',
       problemList: [
         'Residents have no easy way to tell whether a water outage or pressure drop is isolated or affecting the whole neighborhood.',
-        'Recurring water leaks, poor tap quality, and delayed repairs stay fragmented instead of forming a clear public record.',
+        'Recurring water quality problems stay fragmented instead of forming a clear public record.',
         'Individual complaints are easy to overlook when there is no visual evidence or collective summary for public officials.',
       ],
       solutionBadge: 'Our Solution',
-      solutionTitle: 'Transparent water tracking and collective resident reporting',
+      solutionTitle: 'Accessible water tracking and collective resident reporting',
       solutionBody:
-        'OndaClara turns everyday water complaints into a shared, searchable public record—and summarizes them into a clear Community Report on behalf of residents.',
+        'OndaClara turns everyday water complaints into an accessible, visual public record—and summarizes them into a clear Community Report on behalf of residents.',
       solutionList: [
         {
-          strong: 'Water-focused multiselect reporting:',
-          text: 'Tag every water issue that applies in seconds—no login required.',
+          strong: 'Accessible visual water categories:',
+          text: 'Large pictograms with read-aloud audio let anyone report a water issue without needing to read or log in.',
         },
         {
           strong: 'Photo & video documentation:',
-          text: 'Upload visual proof directly so murky water, leaks, and sewage overflows speak for themselves.',
+          text: 'Upload visual proof directly so murky water and dry taps speak for themselves.',
         },
         {
           strong: 'Community Report for SABESP & government:',
@@ -376,13 +428,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       pillars: [
         {
           num: '01',
-          title: 'Zero-Login Privacy',
-          body: 'Post immediately without an account. Public posts never expose user IDs, and one-time deletion codes let you remove your report from any device.',
+          title: 'Zero-Login Posting',
+          body: 'Submit reports immediately without an account. Public posts never expose user IDs, and one-time deletion codes work from any device.',
         },
         {
           num: '02',
-          title: 'Multilingual Access',
-          body: 'Available in English, Portuguese, and Spanish so every resident can report water issues and share community summaries effortlessly.',
+          title: 'Accessible & Multilingual',
+          body: 'Visual pictograms, read-aloud audio, and English, Portuguese, and Spanish support make reporting welcoming for every resident.',
         },
         {
           num: '03',
@@ -390,15 +442,16 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
           body: 'Individual reports combine into an organized Community Report to help residents advocate clearly with SABESP and municipal authorities.',
         },
       ],
-      disclaimerBadge: 'Independence Notice',
-      disclaimerTitle: 'Not sponsored by SABESP or any government agency',
-      disclaimerBodyPrefix: 'OndaClara is an independent community-driven platform. It is ',
+      disclaimerBadge: 'INDEPENDENT PLATFORM',
+      disclaimerTitle: 'NOT sponsored by SABESP or any government agency',
+      disclaimerBodyPrefix:
+        'OndaClara is an independent community-driven platform. It is ',
       disclaimerBodyStrong:
-        'not affiliated with, endorsed by, operated by, or sponsored by SABESP',
+        'NOT affiliated with, endorsed by, operated by, or sponsored by SABESP',
       disclaimerBodySuffix:
         ' (Companhia de Saneamento Básico do Estado de São Paulo) or any municipal, state, or federal government agency.',
       disclaimerSub:
-        'Reports published on OndaClara create a public community record and do not automatically open an official utility ticket. For urgent water main breaks, contamination hazards, or emergencies, please also contact official utility and municipal channels directly.',
+        'Reports published on OndaClara create a public community record and do not automatically open an official utility ticket. For urgent water emergencies, please also contact official utility and municipal channels directly.',
     },
     voice: {
       title: 'Speak your complaint',
@@ -413,7 +466,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       listeningPlaceholder: 'Describe your water issue naturally...',
       decodingStatus: 'Filling categories and details from your voice...',
       filledTitle: 'Form filled from your voice.',
-      filledBody: (cats) => `Selected: ${cats}. Review or edit below before submitting.`,
+      filledBody: (cats) =>
+        `Selected: ${cats}. Review or edit below before submitting.`,
       anonymityNote:
         'Your voice recording is never uploaded or saved — only the decoded text fills out the form.',
       unsupportedBrowser: 'Voice input is supported in Chrome, Edge, and Safari.',
@@ -437,33 +491,54 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       board: 'Reclamações Públicas',
       report: 'Relatório Comunitário',
       about: 'Sobre Nós',
-      noLogin: 'Sem login',
+      signIn: 'Entrar',
+      signOut: 'Sair',
       languageLabel: 'Idioma',
     },
     disclaimer: {
-      badge: 'Independente',
-      stripPrefix: 'A OndaClara é uma plataforma comunitária de água e ',
-      stripStrong: 'não é afiliada nem patrocinada pela SABESP ou por qualquer órgão governamental',
+      badge: 'INDEPENDENTE',
+      stripPrefix: 'A OndaClara é uma plataforma comunitária e ',
+      stripStrong:
+        'NÃO é afiliada, endossada nem patrocinada pela SABESP ou por qualquer órgão governamental',
+      waterSafetyBadge: 'Aviso de Segurança da Água',
+      waterSafetyText:
+        'Relatos comunitários não são análises laboratoriais. Qualquer relato de água limpa ou clara — ou a ausência de reclamações de qualidade — NÃO indica que a água seja segura para beber.',
       footerBrand: 'OndaClara — Sua voz, Sua comunidade.',
       footerText:
-        'Aviso legal: A OndaClara é uma iniciativa comunitária independente e não é afiliada, endossada ou patrocinada pela SABESP ou por qualquer órgão municipal, estadual ou federal.',
+        'Aviso legal: A OndaClara é uma plataforma comunitária independente e NÃO é afiliada, endossada ou patrocinada pela SABESP ou por qualquer órgão municipal, estadual ou federal.',
+    },
+    auth: {
+      signInBtn: 'Entrar com Google',
+      openStandaloneBtn: 'Abrir no Navegador para Entrar',
+      voiceLockedTitle: 'Entre para usar o Relato por Voz',
+      voiceLockedBody:
+        'Você ainda pode enviar reclamações normalmente sem login. Entre com o Google para desbloquear a decodificação por voz usando seus próprios tokens do Gemini.',
+      reportLockedTitle: 'Entre para gerar o Relatório Comunitário',
+      reportLockedBody:
+        'Entre com o Google para desbloquear o gerador de Relatório Comunitário para a SABESP e o governo. Qualquer chamada ao Gemini usa sua própria chave e tokens.',
+      geminiKeyTitle: 'Sua Chave API do Gemini (usa seus próprios tokens)',
+      geminiKeyHint:
+        'Mantida apenas na sessão do navegador (apagada ao sair, nunca salva no banco). Todas as chamadas ao Gemini usam sua própria cota de tokens.',
+      geminiKeyPlaceholder: 'Cole sua chave API do Gemini (opcional)...',
+      geminiKeyActiveBadge: 'Usando seus tokens do Gemini',
+      geminiKeySaveBtn: 'Usar Chave',
+      geminiKeyClearBtn: 'Limpar',
+      geminiKeyGetLink: 'Obter chave gratuita no Google AI Studio →',
+      geminiKeyOptionalNote:
+        'Sem uma chave pessoal do Gemini, a OndaClara usa seu motor local gratuito (0 tokens gastos).',
     },
     categories: {
       'Water Outage': 'Falta de Água',
       'Low Water Pressure': 'Baixa Pressão de Água',
-      'Water Leaks & Burst Pipes': 'Vazamentos e Canos Rompidos',
       'Water Quality': 'Qualidade da Água',
-      'Sewage & Wastewater': 'Esgoto e Saneamento',
-      'Water Billing & Metering': 'Conta de Água e Hidrômetro',
-      'Water Customer Service': 'Atendimento de Água',
       'Other Water Issue': 'Outro Problema Hídrico',
     },
     submit: {
       heading: 'Registre um problema de água',
-      lead: 'Escolha uma ou mais categorias de água, adicione detalhes ou fotos/vídeos e publique na hora — sem login.',
       publishedTitle: 'Reclamação publicada',
       publishedBodyPrefix: 'Seu registro em ',
-      publishedBodySuffix: ' já está visível no mural de Reclamações Públicas.',
+      publishedBodySuffix:
+        ' já está visível no mural de Reclamações Públicas.',
       saveCodeTitle: 'Guarde este código para excluir sua postagem depois',
       saveCodeHint: 'Funciona em qualquer dispositivo · Exibido apenas uma vez',
       copyCode: 'Copiar código',
@@ -474,11 +549,14 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       selectOnePlus: 'Selecione 1+',
       selectedCount: (n) => `${n} selecionada${n === 1 ? '' : 's'}`,
       clearBtn: 'Limpar',
+      speakCategoryAria: (label) => `Ouvir "${label}" em voz alta`,
+      stopSpeakingAria: (label) => `Parar leitura de "${label}"`,
       detailsLabel: 'Detalhes adicionais',
       optionalBadge: 'Opcional',
       detailsPlaceholder:
         'Bairro ou rua, quando o problema começou ou qualquer detalhe útil...',
-      detailsHint: 'Evite publicar documentos pessoais, e-mails ou telefones completos.',
+      detailsHint:
+        'Evite publicar documentos pessoais, e-mails ou telefones completos.',
       mediaLabel: 'Fotos e Vídeos',
       filesCounter: (count, max, used, maxSize) =>
         `${count}/${max} arquivos · ${used}/${maxSize}`,
@@ -502,9 +580,12 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       publishingBtn: 'Publicando...',
       submitBtn: 'Enviar Reclamação',
       errSelectCategory: 'Selecione pelo menos uma categoria de água.',
-      errDetailsLength: (max) => `Os detalhes adicionais devem ter no máximo ${max} caracteres.`,
-      errMediaLimit: (max) => `O tamanho total dos anexos ultrapassa o limite de ${max} por postagem.`,
-      errMediaProcessing: 'Aguarde enquanto suas fotos ou vídeos terminam de ser preparados.',
+      errDetailsLength: (max) =>
+        `Os detalhes adicionais devem ter no máximo ${max} caracteres.`,
+      errMediaLimit: (max) =>
+        `O tamanho total dos anexos ultrapassa o limite de ${max} por postagem.`,
+      errMediaProcessing:
+        'Aguarde enquanto suas fotos ou vídeos terminam de ser preparados.',
     },
     board: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -530,7 +611,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       resetFiltersBtn: 'Limpar Filtros',
       showingMeta: (shown, total, catCount) =>
         `Exibindo ${shown} de ${total} ${total === 1 ? 'relato' : 'relatos'}${
-          catCount > 0 ? ` · ${catCount} ${catCount === 1 ? 'categoria' : 'categorias'}` : ''
+          catCount > 0
+            ? ` · ${catCount} ${catCount === 1 ? 'categoria' : 'categorias'}`
+            : ''
         }`,
       clearFiltersBtn: 'Limpar filtros',
       noDetailsPlaceholder: 'Nenhum detalhe adicional informado.',
@@ -549,18 +632,18 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     report: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Relatório Comunitário para Governo e SABESP',
-      lead: 'Consolida automaticamente todas as reclamações públicas de água em um relatório formal em nome dos moradores.',
+      lead: 'Consolida todas as reclamações públicas de água em um relatório formal em nome dos moradores.',
       timeframeLabel: 'Período',
       timeframeAll: 'Todos os registros',
       timeframe30d: 'Últimos 30 dias',
       timeframe7d: 'Últimos 7 dias',
-      generateBtn: 'Atualizar Relatório',
+      generateBtn: 'Gerar Relatório',
       generatingBtn: 'Gerando relatório...',
       copyReportBtn: 'Copiar Relatório Formal',
       copiedReportBtn: 'Copiado!',
       printReportBtn: 'Imprimir / Salvar PDF',
-      engineGemini: 'Resumo IA (Gemini)',
-      engineAnalytics: 'Síntese Cívica OndaClara',
+      engineGeminiUser: 'Gemini IA (Seus Tokens)',
+      engineAnalytics: 'Síntese Local OndaClara (0 Tokens)',
       generatedAtLabel: 'Gerado em',
       statTotal: 'Relatos de Moradores',
       statTopIssue: 'Problema Principal',
@@ -584,7 +667,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       eyebrow: 'Sobre a OndaClara',
       heroTitle: 'Sua voz, Sua comunidade.',
       heroLead:
-        'A OndaClara é uma plataforma comunitária independente criada para que moradores documentem falta de água, vazamentos, qualidade da água e problemas de esgoto com clareza, provas visuais e força coletiva.',
+        'A OndaClara é uma plataforma comunitária independente criada para que moradores documentem falta de água, baixa pressão e qualidade da água com clareza, provas visuais e força coletiva.',
       reportIssueCta: 'Registrar Problema de Água',
       viewReportsCta: (count) =>
         `Ver ${count} ${count === 1 ? 'Relato Público' : 'Relatos Públicos'}`,
@@ -592,24 +675,24 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       problemBadge: 'O Problema',
       problemTitle: 'Problemas de água somem em protocolos fechados',
       problemBody:
-        'Quando bairros enfrentam falta de água, baixa pressão, canos rompidos, água turva, retorno de esgoto ou contas abusivas, as reclamações individuais ficam presas em sistemas privados sem visibilidade pública.',
+        'Quando bairros enfrentam falta de água, baixa pressão ou água turva, as reclamações individuais ficam presas em sistemas privados sem visibilidade pública.',
       problemList: [
         'Moradores não conseguem saber facilmente se a falta de água atinge apenas uma casa ou todo o bairro.',
-        'Vazamentos recorrentes, água de má qualidade e reparos atrasados ficam dispersos sem formar um histórico público.',
+        'Problemas recorrentes de qualidade da água ficam dispersos sem formar um histórico público.',
         'Queixas isoladas perdem força quando não há provas visuais nem um relatório consolidado para cobrar soluções.',
       ],
       solutionBadge: 'Nossa Solução',
-      solutionTitle: 'Transparência hídrica e voz coletiva para moradores',
+      solutionTitle: 'Transparência hídrica acessível e voz coletiva',
       solutionBody:
-        'A OndaClara transforma relatos do dia a dia em um registro público transparente — e os sintetiza em um Relatório Comunitário em nome dos moradores.',
+        'A OndaClara transforma relatos do dia a dia em um registro público acessível — e os resume em um Relatório Comunitário em nome dos moradores.',
       solutionList: [
         {
-          strong: 'Categorias hídricas com múltipla escolha:',
-          text: 'Marque todos os problemas de água de uma só vez em segundos, sem login.',
+          strong: 'Categorias visuais acessíveis:',
+          text: 'Pictogramas grandes com áudio de leitura permitem registrar problemas de água sem precisar ler ou fazer login.',
         },
         {
           strong: 'Provas em foto e vídeo:',
-          text: 'Anexe imagens e vídeos curtos para mostrar a realidade nas ruas e torneiras.',
+          text: 'Anexe imagens e vídeos curtos para mostrar a realidade nas torneiras.',
         },
         {
           strong: 'Relatório Comunitário para SABESP e governo:',
@@ -619,13 +702,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       pillars: [
         {
           num: '01',
-          title: 'Privacidade Sem Login',
-          body: 'Publique na hora sem conta. Nenhum ID de usuário fica exposto no mural e o código único permite excluir sua postagem de qualquer dispositivo.',
+          title: 'Envio Sem Login',
+          body: 'Publique na hora sem conta. Nenhum ID de usuário fica exposto no mural e o código único funciona em qualquer dispositivo.',
         },
         {
           num: '02',
-          title: 'Acesso Multilíngue',
-          body: 'Disponível em Português, Inglês e Espanhol para facilitar a participação de toda a comunidade.',
+          title: 'Acessível e Multilíngue',
+          body: 'Pictogramas, leitura em voz alta e suporte em Português, Inglês e Espanhol para toda a comunidade.',
         },
         {
           num: '03',
@@ -633,20 +716,22 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
           body: 'Relatos individuais se unem em um Relatório Comunitário organizado para dialogar com clareza com a SABESP e órgãos públicos.',
         },
       ],
-      disclaimerBadge: 'Aviso de Independência',
-      disclaimerTitle: 'Não patrocinado pela SABESP ou por órgãos do governo',
-      disclaimerBodyPrefix: 'A OndaClara é uma plataforma comunitária independente. Ela ',
+      disclaimerBadge: 'PLATAFORMA INDEPENDENTE',
+      disclaimerTitle: 'NÃO patrocinado pela SABESP ou por órgãos do governo',
+      disclaimerBodyPrefix:
+        'A OndaClara é uma plataforma comunitária independente. Ela ',
       disclaimerBodyStrong:
-        'não é afiliada, endossada, operada nem patrocinada pela SABESP',
+        'NÃO é afiliada, endossada, operada nem patrocinada pela SABESP',
       disclaimerBodySuffix:
         ' (Companhia de Saneamento Básico do Estado de São Paulo) nem por qualquer órgão municipal, estadual ou federal.',
       disclaimerSub:
-        'Os relatos publicados na OndaClara formam um registro comunitário público e não abrem protocolo oficial na concessionária. Em casos urgentes de rompimento de adutora, contaminação ou emergência, acione também os canais oficiais.',
+        'Os relatos publicados na OndaClara formam um registro comunitário público e não abrem protocolo oficial na concessionária. Em casos urgentes, acione também os canais oficiais.',
     },
     voice: {
       title: 'Grave sua reclamação por voz',
       privacyBadge: 'Áudio nunca salvo',
-      subtitle: 'Fale sobre o problema e nós selecionamos as categorias e os detalhes.',
+      subtitle:
+        'Fale sobre o problema e nós selecionamos as categorias e os detalhes.',
       recordBtn: 'Gravar Voz',
       reRecordBtn: 'Regravar',
       stopAndFillBtn: 'Parar e Preencher',
@@ -656,14 +741,18 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       listeningPlaceholder: 'Fale naturalmente sobre o problema de água...',
       decodingStatus: 'Preenchendo categorias e detalhes a partir da sua voz...',
       filledTitle: 'Formulário preenchido com sua voz.',
-      filledBody: (cats) => `Selecionado: ${cats}. Revise ou edite abaixo antes de enviar.`,
+      filledBody: (cats) =>
+        `Selecionado: ${cats}. Revise ou edite abaixo antes de enviar.`,
       anonymityNote:
         'O áudio da sua voz nunca é enviado ou salvo — apenas o texto decodificado preenche o formulário.',
-      unsupportedBrowser: 'Entrada por voz compatível com Chrome, Edge e Safari.',
+      unsupportedBrowser:
+        'Entrada por voz compatível com Chrome, Edge e Safari.',
       errMicDenied: 'O acesso ao microfone foi bloqueado no navegador.',
       errNoSpeech: 'Nenhuma fala detectada. Tente novamente.',
-      errRecordingFailed: 'Não foi possível iniciar a gravação. Verifique seu microfone.',
-      errDecodeFailed: 'Não foi possível decodificar o relato por voz. Tente novamente.',
+      errRecordingFailed:
+        'Não foi possível iniciar a gravação. Verifique seu microfone.',
+      errDecodeFailed:
+        'Não foi possível decodificar o relato por voz. Tente novamente.',
     },
     pageTitles: {
       submit: 'OndaClara — Registrar Problema de Água',
@@ -680,33 +769,54 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       board: 'Quejas Públicas',
       report: 'Informe Comunitario',
       about: 'Sobre Nosotros',
-      noLogin: 'Sin registro',
+      signIn: 'Iniciar sesión',
+      signOut: 'Salir',
       languageLabel: 'Idioma',
     },
     disclaimer: {
-      badge: 'Independiente',
-      stripPrefix: 'OndaClara es una plataforma comunitaria de agua y ',
-      stripStrong: 'no está afiliada ni patrocinada por SABESP ni por ninguna agencia gubernamental',
+      badge: 'INDEPENDIENTE',
+      stripPrefix: 'OndaClara es una plataforma comunitaria y ',
+      stripStrong:
+        'NO está afiliada, respaldada ni patrocinada por SABESP ni por ninguna agencia gubernamental',
+      waterSafetyBadge: 'Advertencia de Seguridad del Agua',
+      waterSafetyText:
+        'Los reportes comunitarios no son pruebas de laboratorio. Cualquier reporte de agua limpia o clara — o la ausencia de quejas de calidad — NO indica que el agua sea segura para beber.',
       footerBrand: 'OndaClara — Sua voz, Sua comunidade.',
       footerText:
-        'Aviso legal: OndaClara es una iniciativa comunitaria independiente y no está afiliada, respaldada ni patrocinada por SABESP ni por ningún organismo municipal, estatal o federal.',
+        'Aviso legal: OndaClara es una plataforma comunitaria independiente y NO está afiliada, respaldada ni patrocinada por SABESP ni por ningún organismo municipal, estatal o federal.',
+    },
+    auth: {
+      signInBtn: 'Iniciar sesión con Google',
+      openStandaloneBtn: 'Abrir en Navegador para Iniciar Sesión',
+      voiceLockedTitle: 'Inicia sesión para usar el Reporte por Voz',
+      voiceLockedBody:
+        'Aún puedes enviar quejas manualmente sin iniciar sesión. Inicia sesión con Google para desbloquear la decodificación por voz usando tus propios tokens de Gemini.',
+      reportLockedTitle: 'Inicia sesión para generar el Informe Comunitario',
+      reportLockedBody:
+        'Inicia sesión con Google para desbloquear el Informe Comunitario para SABESP y autoridades públicas. Cualquier solicitud a Gemini usa tu propia clave y tokens.',
+      geminiKeyTitle: 'Tu Clave API de Gemini (usa tus propios tokens)',
+      geminiKeyHint:
+        'Guardada solo en la sesión de tu navegador (se borra al salir, nunca se guarda en nuestra base de datos). Todas las solicitudes a Gemini usan tu propia cuota.',
+      geminiKeyPlaceholder: 'Pega tu clave API de Gemini (opcional)...',
+      geminiKeyActiveBadge: 'Usando tus tokens de Gemini',
+      geminiKeySaveBtn: 'Usar Clave',
+      geminiKeyClearBtn: 'Limpiar',
+      geminiKeyGetLink: 'Obtener clave gratis en Google AI Studio →',
+      geminiKeyOptionalNote:
+        'Sin una clave personal de Gemini, OndaClara usa su motor local gratuito (0 tokens usados).',
     },
     categories: {
       'Water Outage': 'Corte de Agua',
       'Low Water Pressure': 'Baja Presión de Agua',
-      'Water Leaks & Burst Pipes': 'Fugas y Tuberías Rotas',
       'Water Quality': 'Calidad del Agua',
-      'Sewage & Wastewater': 'Alcantarillado y Aguas Residuales',
-      'Water Billing & Metering': 'Facturación y Medidor de Agua',
-      'Water Customer Service': 'Atención al Cliente de Agua',
       'Other Water Issue': 'Otro Problema de Agua',
     },
     submit: {
       heading: 'Reporta un problema de agua',
-      lead: 'Elige una o más categorías de agua, agrega detalles o fotos/videos y publícalo al instante — sin registro.',
       publishedTitle: 'Queja publicada',
       publishedBodyPrefix: 'Tu reporte en ',
-      publishedBodySuffix: ' ya está publicado en el tablero de Quejas Públicas.',
+      publishedBodySuffix:
+        ' ya está publicado en el tablero de Quejas Públicas.',
       saveCodeTitle: 'Guarda este código para eliminar tu publicación más tarde',
       saveCodeHint: 'Funciona desde cualquier dispositivo · Se muestra una sola vez',
       copyCode: 'Copiar código',
@@ -717,11 +827,14 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       selectOnePlus: 'Selecciona 1+',
       selectedCount: (n) => `${n} seleccionada${n === 1 ? '' : 's'}`,
       clearBtn: 'Limpiar',
+      speakCategoryAria: (label) => `Escuchar "${label}" en voz alta`,
+      stopSpeakingAria: (label) => `Detener lectura de "${label}"`,
       detailsLabel: 'Detalles adicionales',
       optionalBadge: 'Opcional',
       detailsPlaceholder:
         'Barrio o calle, cuándo empezó el problema o cualquier contexto útil...',
-      detailsHint: 'Evita compartir documentos personales, correos o teléfonos completos.',
+      detailsHint:
+        'Evita compartir documentos personales, correos o teléfonos completos.',
       mediaLabel: 'Fotos y Videos',
       filesCounter: (count, max, used, maxSize) =>
         `${count}/${max} archivos · ${used}/${maxSize}`,
@@ -745,9 +858,12 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       publishingBtn: 'Publicando...',
       submitBtn: 'Enviar Queja',
       errSelectCategory: 'Selecciona al menos una categoría de agua.',
-      errDetailsLength: (max) => `Los detalles adicionales deben tener ${max} caracteres o menos.`,
-      errMediaLimit: (max) => `El tamaño total de los archivos supera el límite de ${max} por envío.`,
-      errMediaProcessing: 'Espera mientras terminan de prepararse tus fotos o videos.',
+      errDetailsLength: (max) =>
+        `Los detalles adicionales deben tener ${max} caracteres o menos.`,
+      errMediaLimit: (max) =>
+        `El tamaño total de los archivos supera el límite de ${max} por envío.`,
+      errMediaProcessing:
+        'Espera mientras terminan de prepararse tus fotos o videos.',
     },
     board: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -773,7 +889,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       resetFiltersBtn: 'Restablecer Filtros',
       showingMeta: (shown, total, catCount) =>
         `Mostrando ${shown} de ${total} ${total === 1 ? 'reporte' : 'reportes'}${
-          catCount > 0 ? ` · ${catCount} ${catCount === 1 ? 'categoría' : 'categorías'}` : ''
+          catCount > 0
+            ? ` · ${catCount} ${catCount === 1 ? 'categoría' : 'categorías'}`
+            : ''
         }`,
       clearFiltersBtn: 'Limpiar filtros',
       noDetailsPlaceholder: 'No se proporcionaron detalles adicionales.',
@@ -792,18 +910,18 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     report: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Informe Comunitario para Gobierno y SABESP',
-      lead: 'Resume automáticamente todas las quejas públicas de agua en un informe formal en nombre de los residentes.',
+      lead: 'Resume todas las quejas públicas de agua en un informe formal en nombre de los residentes.',
       timeframeLabel: 'Período',
       timeframeAll: 'Todos los reportes',
       timeframe30d: 'Últimos 30 días',
       timeframe7d: 'Últimos 7 días',
-      generateBtn: 'Actualizar Informe',
+      generateBtn: 'Generar Informe',
       generatingBtn: 'Generando informe...',
       copyReportBtn: 'Copiar Informe Formal',
       copiedReportBtn: '¡Copiado!',
       printReportBtn: 'Imprimir / Guardar PDF',
-      engineGemini: 'Resumen IA (Gemini)',
-      engineAnalytics: 'Síntesis Cívica OndaClara',
+      engineGeminiUser: 'Gemini IA (Tus Tokens)',
+      engineAnalytics: 'Síntesis Local OndaClara (0 Tokens)',
       generatedAtLabel: 'Generado',
       statTotal: 'Reportes de Residentes',
       statTopIssue: 'Problema Principal',
@@ -827,7 +945,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       eyebrow: 'Sobre OndaClara',
       heroTitle: 'Sua voz, Sua comunidade.',
       heroLead:
-        'OndaClara es una plataforma comunitaria independiente creada para que los residentes documenten cortes de agua, fugas, calidad del agua y problemas de saneamiento de forma clara, visual y colectiva.',
+        'OndaClara es una plataforma comunitaria independiente creada para que los residentes documenten cortes de agua, baja presión y calidad del agua de forma clara, visual y colectiva.',
       reportIssueCta: 'Reportar Problema de Agua',
       viewReportsCta: (count) =>
         `Ver ${count} ${count === 1 ? 'Reporte Público' : 'Reportes Públicos'}`,
@@ -835,24 +953,24 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       problemBadge: 'El Problema',
       problemTitle: 'Los problemas de agua desaparecen en colas privadas',
       problemBody:
-        'Cuando los vecindarios sufren cortes de agua, baja presión, tuberías rotas, agua turbia, desbordes de aguas residuales o cobros elevados, las quejas quedan ocultas en portales cerrados sin visibilidad pública.',
+        'Cuando los vecindarios sufren cortes de agua, baja presión o agua turbia, las quejas quedan ocultas en portales cerrados sin visibilidad pública.',
       problemList: [
         'Los vecinos no pueden saber fácilmente si un corte o baja presión afecta solo a su hogar o a todo el barrio.',
-        'Las fugas recurrentes, la mala calidad del agua y las demoras en reparaciones quedan dispersas sin registro público.',
+        'Los problemas recurrentes de calidad del agua quedan dispersos sin registro público.',
         'Las quejas aisladas son fáciles de ignorar sin evidencia visual ni un informe colectivo para las autoridades.',
       ],
       solutionBadge: 'Nuestra Solución',
-      solutionTitle: 'Transparencia hídrica e informes colectivos para residentes',
+      solutionTitle: 'Transparencia hídrica accesible e informes colectivos',
       solutionBody:
-        'OndaClara convierte las quejas diarias de agua en un registro público abierto y las resume en un Informe Comunitario claro en nombre de los residentes.',
+        'OndaClara convierte las quejas diarias de agua en un registro público accesible y las resume en un Informe Comunitario en nombre de los residentes.',
       solutionList: [
         {
-          strong: 'Selección múltiple enfocada en agua:',
-          text: 'Etiqueta todos los problemas de agua en segundos, sin iniciar sesión.',
+          strong: 'Categorías visuales accesibles:',
+          text: 'Pictogramas grandes con audio de lectura permiten reportar sin necesidad de leer o iniciar sesión.',
         },
         {
           strong: 'Evidencia en foto y video:',
-          text: 'Sube pruebas visuales para mostrar fugas, agua turbia o desbordamientos.',
+          text: 'Sube pruebas visuales para mostrar agua turbia o grifos secos.',
         },
         {
           strong: 'Informe Comunitario para SABESP y gobierno:',
@@ -862,13 +980,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       pillars: [
         {
           num: '01',
-          title: 'Privacidad Sin Registro',
-          body: 'Publica de inmediato sin cuenta. No se exponen identificadores de usuario y el código único permite eliminar tu reporte desde cualquier dispositivo.',
+          title: 'Envío Sin Registro',
+          body: 'Publica de inmediato sin cuenta. No se exponen identificadores de usuario y el código único funciona desde cualquier dispositivo.',
         },
         {
           num: '02',
-          title: 'Acceso Multilingüe',
-          body: 'Disponible en Español, Portugués e Inglés para que cada residente participe y comparta informes con facilidad.',
+          title: 'Accesible y Multilingüe',
+          body: 'Pictogramas visuales, audio de lectura y soporte en Español, Portugués e Inglés para cada residente.',
         },
         {
           num: '03',
@@ -876,11 +994,11 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
           body: 'Los reportes individuales se unen en un Informe Comunitario organizado para exigir respuestas claras a SABESP y al gobierno.',
         },
       ],
-      disclaimerBadge: 'Aviso de Independencia',
-      disclaimerTitle: 'No patrocinado por SABESP ni por agencias gubernamentales',
+      disclaimerBadge: 'PLATAFORMA INDEPENDIENTE',
+      disclaimerTitle: 'NO patrocinado por SABESP ni por agencias gubernamentales',
       disclaimerBodyPrefix: 'OndaClara es una plataforma comunitaria independiente. ',
       disclaimerBodyStrong:
-        'No está afiliada, respaldada, operada ni patrocinada por SABESP',
+        'NO está afiliada, respaldada, operada ni patrocinada por SABESP',
       disclaimerBodySuffix:
         ' (Companhia de Saneamento Básico do Estado de São Paulo) ni por ningún organismo municipal, estatal o federal.',
       disclaimerSub:
@@ -899,7 +1017,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       listeningPlaceholder: 'Describe tu problema de agua con naturalidad...',
       decodingStatus: 'Completando categorías y detalles con tu voz...',
       filledTitle: 'Formulario completado con tu voz.',
-      filledBody: (cats) => `Seleccionado: ${cats}. Revisa o edita abajo antes de enviar.`,
+      filledBody: (cats) =>
+        `Seleccionado: ${cats}. Revisa o edita abajo antes de enviar.`,
       anonymityNote:
         'Tu grabación de voz nunca se sube ni se guarda — solo el texto decodificado llena el formulario.',
       unsupportedBrowser: 'Entrada de voz compatible con Chrome, Edge y Safari.',
@@ -925,20 +1044,13 @@ export function getCategoryLabel(
   if (category in bundle.categories) {
     return bundle.categories[category as ComplaintCategory];
   }
-  switch (category) {
-    case 'Leaks & Pipe Damage':
-      return bundle.categories['Water Leaks & Burst Pipes'];
-    case 'Sewage & Sanitation':
-      return bundle.categories['Sewage & Wastewater'];
-    case 'Billing & Metering':
-    case 'Billing':
-      return bundle.categories['Water Billing & Metering'];
-    case 'Customer Service':
-    case 'Service':
-      return bundle.categories['Water Customer Service'];
-    default:
-      return bundle.categories['Other Water Issue'];
-  }
+  return bundle.categories['Other Water Issue'];
+}
+
+export function getBcp47ForLanguage(lang: SupportedLanguage): string {
+  if (lang === 'pt') return 'pt-BR';
+  if (lang === 'es') return 'es-ES';
+  return 'en-US';
 }
 
 export function detectInitialLanguage(): SupportedLanguage {

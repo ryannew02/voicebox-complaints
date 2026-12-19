@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { decodeVoiceTranscript } from '../complaintsService';
-import { getCategoryLabel, TRANSLATIONS } from '../i18n/translations';
+import { getStandaloneUrl, type SignInResult } from '../firebase';
 import {
-  type ComplaintCategory,
-  type SupportedLanguage,
-} from '../types';
+  getBcp47ForLanguage,
+  getCategoryLabel,
+  TRANSLATIONS,
+} from '../i18n/translations';
+import { type ComplaintCategory, type SupportedLanguage } from '../types';
+import { UserGeminiKeyBar } from './UserGeminiKeyBar';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -53,12 +56,6 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
-function getSpeechLocale(lang: SupportedLanguage): string {
-  if (lang === 'pt') return 'pt-BR';
-  if (lang === 'es') return 'es-ES';
-  return 'en-US';
-}
-
 function formatTimer(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
@@ -68,6 +65,10 @@ function formatTimer(seconds: number): string {
 interface VoiceComplaintRecorderProps {
   language: SupportedLanguage;
   disabled?: boolean;
+  isSignedIn: boolean;
+  userGeminiKey: string;
+  onUpdateGeminiKey: (nextKey: string) => void;
+  onRequestSignIn: () => Promise<SignInResult>;
   onDecoded: (result: {
     categories: ComplaintCategory[];
     details: string;
@@ -77,10 +78,21 @@ interface VoiceComplaintRecorderProps {
 export function VoiceComplaintRecorder({
   language,
   disabled = false,
+  isSignedIn,
+  userGeminiKey,
+  onUpdateGeminiKey,
+  onRequestSignIn,
   onDecoded,
 }: VoiceComplaintRecorderProps) {
   const t = TRANSLATIONS[language].voice;
+  const authT = TRANSLATIONS[language].auth;
   const speechSupported = Boolean(getSpeechRecognitionCtor());
+
+  const [signingIn, setSigningIn] = useState(false);
+  const [signInError, setSignInError] = useState<{
+    message: string;
+    needsStandalone: boolean;
+  } | null>(null);
 
   const [isRecording, setIsRecording] = useState(false);
   const [isDecoding, setIsDecoding] = useState(false);
@@ -119,6 +131,22 @@ export function VoiceComplaintRecorder({
     };
   }, []);
 
+  async function handleUnlockSignIn() {
+    setSigningIn(true);
+    setSignInError(null);
+    try {
+      const result = await onRequestSignIn();
+      if (!result.user && result.errorMessage) {
+        setSignInError({
+          message: result.errorMessage,
+          needsStandalone: result.needsStandaloneBrowser,
+        });
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
   async function processTranscript(rawText: string) {
     const combined = rawText.trim();
     if (!combined) {
@@ -129,19 +157,20 @@ export function VoiceComplaintRecorder({
     setIsDecoding(true);
     setErrorMsg(null);
     try {
-      const decoded = await decodeVoiceTranscript(combined, language);
+      const decoded = await decodeVoiceTranscript(
+        combined,
+        language,
+        userGeminiKey
+      );
       setFilledCategories(decoded.categories);
       onDecoded({
         categories: decoded.categories,
         details: decoded.details,
       });
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : t.errDecodeFailed
-      );
+      setErrorMsg(err instanceof Error ? err.message : t.errDecodeFailed);
     } finally {
       setIsDecoding(false);
-      // Clear local transcript buffer after filling form
       finalTranscriptRef.current = '';
       interimTranscriptRef.current = '';
       setLiveTranscript('');
@@ -150,7 +179,7 @@ export function VoiceComplaintRecorder({
 
   function handleStartRecording() {
     const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor || disabled || isDecoding) return;
+    if (!Ctor || disabled || isDecoding || !isSignedIn) return;
 
     setErrorMsg(null);
     setFilledCategories(null);
@@ -162,7 +191,7 @@ export function VoiceComplaintRecorder({
 
     try {
       const recognition = new Ctor();
-      recognition.lang = getSpeechLocale(language);
+      recognition.lang = getBcp47ForLanguage(language);
       recognition.continuous = true;
       recognition.interimResults = true;
 
@@ -172,7 +201,8 @@ export function VoiceComplaintRecorder({
           const res = event.results[i];
           const text = res[0]?.transcript || '';
           if (res.isFinal) {
-            finalTranscriptRef.current = `${finalTranscriptRef.current} ${text}`.trim();
+            finalTranscriptRef.current =
+              `${finalTranscriptRef.current} ${text}`.trim();
           } else {
             interim = `${interim} ${text}`.trim();
           }
@@ -189,7 +219,10 @@ export function VoiceComplaintRecorder({
         setIsRecording(false);
         recognitionRef.current = null;
 
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        if (
+          event.error === 'not-allowed' ||
+          event.error === 'service-not-allowed'
+        ) {
           setErrorMsg(t.errMicDenied);
         } else if (event.error === 'no-speech') {
           setErrorMsg(t.errNoSpeech);
@@ -210,7 +243,8 @@ export function VoiceComplaintRecorder({
           return;
         }
 
-        const fullText = `${finalTranscriptRef.current} ${interimTranscriptRef.current}`.trim();
+        const fullText =
+          `${finalTranscriptRef.current} ${interimTranscriptRef.current}`.trim();
         if (fullText) {
           void processTranscript(fullText);
         }
@@ -263,6 +297,73 @@ export function VoiceComplaintRecorder({
     setLiveTranscript('');
     setElapsedSec(0);
     setIsRecording(false);
+  }
+
+  if (!isSignedIn) {
+    return (
+      <div
+        className="voice-recorder-card voice-locked-card"
+        role="region"
+        aria-label={authT.voiceLockedTitle}
+      >
+        <div className="voice-recorder-top">
+          <div className="voice-recorder-heading">
+            <span className="voice-mic-badge locked-badge" aria-hidden="true">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+            </span>
+            <div>
+              <div className="voice-title-row">
+                <strong>{authT.voiceLockedTitle}</strong>
+                <span className="voice-privacy-pill">{t.privacyBadge}</span>
+              </div>
+              <p className="voice-subtitle">{authT.voiceLockedBody}</p>
+            </div>
+          </div>
+
+          <div className="voice-recorder-actions">
+            <button
+              type="button"
+              id="voice-unlock-signin-btn"
+              className="btn btn-primary btn-sm"
+              disabled={signingIn}
+              onClick={() => void handleUnlockSignIn()}
+            >
+              {authT.signInBtn}
+            </button>
+          </div>
+        </div>
+
+        {signInError && (
+          <div className="voice-error-text" role="alert">
+            <span>{signInError.message}</span>
+            {signInError.needsStandalone && (
+              <div style={{ marginTop: '0.4rem' }}>
+                <a
+                  href={getStandaloneUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-sm"
+                >
+                  {authT.openStandaloneBtn}
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -377,6 +478,13 @@ export function VoiceComplaintRecorder({
           {errorMsg}
         </p>
       )}
+
+      <UserGeminiKeyBar
+        language={language}
+        userGeminiKey={userGeminiKey}
+        onUpdateKey={onUpdateGeminiKey}
+        compact
+      />
 
       <p className="voice-anonymity-footnote">{t.anonymityNote}</p>
     </div>

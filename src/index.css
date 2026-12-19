@@ -261,38 +261,46 @@ select {
   text-overflow: ellipsis;
 }
 
-/* Global Independence Disclaimer Ribbon */
+/* Global Independence Disclaimer Ribbon (High Contrast) */
 .disclaimer-strip {
-  background: linear-gradient(90deg, #eff6ff 0%, #fefce8 55%, #ecfeff 100%);
-  border-top: 1px solid var(--border-subtle);
-  padding: 0.42rem 1.25rem;
+  background: #0b1f3a;
+  border-top: 1px solid #1e3a5f;
+  border-bottom: 3px solid #f59e0b;
+  padding: 0.56rem 1.25rem;
 }
 
 .disclaimer-strip-inner {
-  max-width: 1020px;
+  max-width: 1080px;
   margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.55rem;
+  gap: 0.65rem;
   flex-wrap: wrap;
-  font-size: 0.8rem;
-  color: var(--ink-secondary);
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #f8fafc;
   text-align: center;
+}
+
+.disclaimer-strip-inner strong {
+  color: #fde68a;
+  font-weight: 700;
 }
 
 .disclaimer-pill {
   display: inline-flex;
   align-items: center;
-  padding: 0.1rem 0.52rem;
+  padding: 0.18rem 0.68rem;
   border-radius: 999px;
-  background: var(--amber-soft);
-  color: var(--amber-ink);
-  border: 1px solid #fcd34d;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
+  background: #fbbf24;
+  color: #0b1f3a;
+  border: 1.5px solid #fef08a;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 /* Main Content */
@@ -1625,42 +1633,47 @@ h1 {
 }
 
 .disclaimer-callout {
-  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-  border: 1.5px solid #f59e0b;
+  background: linear-gradient(135deg, #0b1f3a 0%, #102a4c 100%);
+  border: 2.5px solid #f59e0b;
   border-radius: var(--radius-lg);
-  padding: 1.65rem;
+  padding: 1.75rem;
+  box-shadow: 0 10px 26px -12px rgba(11, 31, 58, 0.4);
 }
 
 .disclaimer-callout-badge {
   display: inline-block;
-  margin-bottom: 0.55rem;
-  padding: 0.16rem 0.6rem;
+  margin-bottom: 0.65rem;
+  padding: 0.22rem 0.72rem;
   border-radius: 999px;
-  background: #f59e0b;
-  color: #ffffff;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  background: #fbbf24;
+  color: #0b1f3a;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .disclaimer-callout h2 {
   margin: 0 0 0.6rem;
   font-family: var(--font-serif);
-  font-size: 1.32rem;
-  color: #78350f;
+  font-size: 1.35rem;
+  color: #ffffff;
 }
 
 .disclaimer-callout p {
   margin: 0 0 0.65rem;
-  font-size: 0.94rem;
-  color: #78350f;
+  font-size: 0.95rem;
+  color: #e2e8f0;
+}
+
+.disclaimer-callout p strong {
+  color: #fde68a;
 }
 
 .disclaimer-callout .disclaimer-sub {
   margin: 0;
   font-size: 0.87rem;
-  color: #92400e;
+  color: #cbd5e1;
 }
 
 /* Empty & Loading States */
@@ -2604,6 +2617,398 @@ h1 {
 
 @media (max-width: 1080px) {
   .no-login-pill {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Low-Literacy Infographic Water Category Cards (2x2 Touch-Friendly Grid)
+   ========================================================================== */
+.category-infographic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.category-infographic-card {
+  position: relative;
+  border-radius: 16px;
+  border: 2.5px solid var(--border-strong);
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(12, 35, 64, 0.05);
+  transition: border-color 150ms ease, background-color 150ms ease,
+    box-shadow 150ms ease, transform 120ms ease;
+  overflow: hidden;
+}
+
+.category-infographic-card:hover {
+  border-color: var(--tone-color, var(--accent));
+  box-shadow: 0 8px 20px -10px rgba(12, 35, 64, 0.22);
+  transform: translateY(-1px);
+}
+
+.category-infographic-card.selected {
+  border-width: 3px;
+  border-color: var(--tone-color, var(--accent));
+  background: var(--tone-soft, var(--accent-soft));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--tone-color, var(--accent)) 22%, transparent),
+    0 8px 20px -10px color-mix(in srgb, var(--tone-color, var(--accent)) 45%, transparent);
+}
+
+.category-infographic-trigger {
+  width: 100%;
+  min-height: 162px;
+  padding: 1.5rem 1rem 1.15rem;
+  border: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  cursor: pointer;
+  text-align: center;
+}
+
+.category-infographic-trigger:focus-visible {
+  outline: 3px solid var(--tone-color, var(--accent));
+  outline-offset: -3px;
+  border-radius: 13px;
+}
+
+.category-pictogram {
+  width: 82px;
+  height: 82px;
+  flex-shrink: 0;
+  display: block;
+  transition: transform 150ms ease;
+}
+
+.category-infographic-card:hover .category-pictogram,
+.category-infographic-card.selected .category-pictogram {
+  transform: scale(1.04);
+}
+
+.infographic-card-label {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink-primary);
+  letter-spacing: -0.01em;
+}
+
+.category-infographic-card.selected .infographic-card-label {
+  color: var(--tone-ink, var(--ink-primary));
+}
+
+/* Top-left Checkmark Badge when Selected */
+.infographic-check-badge {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--tone-color, var(--accent));
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(12, 35, 64, 0.24);
+  pointer-events: none;
+}
+
+/* Top-right Speaker Button (Read Aloud) */
+.category-speak-btn {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(12, 35, 64, 0.1);
+  transition: background-color 140ms ease, color 140ms ease,
+    border-color 140ms ease, transform 120ms ease;
+}
+
+.category-speak-btn:hover {
+  background: var(--tone-color, var(--accent));
+  border-color: var(--tone-color, var(--accent));
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+.category-speak-btn:focus-visible {
+  outline: 3px solid var(--tone-color, var(--accent));
+  outline-offset: 2px;
+}
+
+.category-speak-btn.speaking {
+  background: var(--tone-color, var(--accent));
+  border-color: var(--tone-color, var(--accent));
+  color: #ffffff;
+  animation: speakPulse 1.15s infinite ease-in-out;
+}
+
+@keyframes speakPulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone-color, var(--accent)) 65%, transparent);
+  }
+  65% {
+    transform: scale(1.09);
+    box-shadow: 0 0 0 11px color-mix(in srgb, var(--tone-color, var(--accent)) 0%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone-color, var(--accent)) 0%, transparent);
+  }
+}
+
+@media (max-width: 440px) {
+  .category-infographic-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Water Safety Warning Disclaimers
+   ========================================================================== */
+.water-safety-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  background: #fef2f2;
+  border: 2px solid #dc2626;
+  color: #7f1d1d;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  box-shadow: 0 4px 14px -8px rgba(220, 38, 38, 0.35);
+}
+
+.water-safety-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.16rem 0.6rem;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-top: 0.06rem;
+}
+
+.about-page .water-safety-banner {
+  margin-top: 1.25rem;
+  margin-bottom: 0;
+}
+
+.report-safety-warning {
+  margin: 0.75rem 0;
+  padding: 0.72rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: #fef2f2;
+  border: 1.5px solid #dc2626;
+  color: #7f1d1d;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.footer-water-safety {
+  margin: 0.45rem auto 0.55rem;
+  max-width: 780px;
+  padding: 0.55rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: rgba(220, 38, 38, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.footer-water-safety strong {
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   Header Auth, Locked AI Feature Panels & User Gemini Key Bar
+   ========================================================================== */
+.header-auth-signed-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.voice-locked-card {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: linear-gradient(135deg, #f8fbff 0%, #eef5fc 100%);
+}
+
+.voice-mic-badge.locked-badge {
+  background: linear-gradient(135deg, #334155 0%, #0f172a 100%);
+  box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.35);
+}
+
+.auth-lock-panel {
+  text-align: center;
+  background: var(--bg-surface);
+  border: 2px dashed var(--accent-border);
+  border-radius: var(--radius-lg);
+  padding: 2.6rem 1.65rem;
+  box-shadow: var(--shadow-card);
+  max-width: 640px;
+  margin: 0.5rem auto 0;
+}
+
+.auth-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #0b1f3a 0%, #1d4ed8 100%);
+  color: #ffffff;
+  margin-bottom: 1rem;
+  box-shadow: 0 6px 18px -6px rgba(29, 78, 216, 0.45);
+}
+
+.auth-lock-panel h2 {
+  margin: 0 0 0.55rem;
+  font-family: var(--font-serif);
+  font-size: 1.45rem;
+  color: var(--ink-primary);
+}
+
+.auth-lock-panel p {
+  margin: 0 auto 1.35rem;
+  max-width: 490px;
+  font-size: 0.95rem;
+  color: var(--ink-secondary);
+  line-height: 1.6;
+}
+
+/* Session-only User Gemini API Key Bar */
+.gemini-key-bar {
+  background: #f8fbff;
+  border: 1.5px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.gemini-key-bar.compact {
+  margin-bottom: 0;
+  padding: 0.65rem 0.8rem;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.gemini-key-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.gemini-key-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.gemini-key-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.gemini-key-active-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.52rem;
+  border-radius: 999px;
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  color: var(--success-ink);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.gemini-key-toggle-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.text-action-btn.danger-text {
+  color: var(--danger-ink);
+}
+
+.gemini-key-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.gemini-key-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.gemini-key-input {
+  flex: 1;
+  min-width: 200px;
+  padding: 0.48rem 0.72rem;
+  font-size: 0.86rem;
+  font-family: var(--font-mono);
+}
+
+.gemini-key-hint,
+.gemini-key-optional {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.gemini-key-optional {
+  color: var(--ink-muted);
+}
+
+@media (max-width: 640px) {
+  .water-safety-banner {
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .header-auth-signed-in .user-chip {
     display: none;
   }
 }

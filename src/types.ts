@@ -1,11 +1,7 @@
 export const COMPLAINT_CATEGORIES = [
   'Water Outage',
   'Low Water Pressure',
-  'Water Leaks & Burst Pipes',
   'Water Quality',
-  'Sewage & Wastewater',
-  'Water Billing & Metering',
-  'Water Customer Service',
   'Other Water Issue',
 ] as const;
 
@@ -17,21 +13,14 @@ export const SUPPORTED_LANGUAGES: readonly {
   code: SupportedLanguage;
   label: string;
   shortLabel: string;
+  bcp47: string;
 }[] = [
-  { code: 'en', label: 'English', shortLabel: 'EN' },
-  { code: 'pt', label: 'Português', shortLabel: 'PT' },
-  { code: 'es', label: 'Español', shortLabel: 'ES' },
+  { code: 'en', label: 'English', shortLabel: 'EN', bcp47: 'en-US' },
+  { code: 'pt', label: 'Português', shortLabel: 'PT', bcp47: 'pt-BR' },
+  { code: 'es', label: 'Español', shortLabel: 'ES', bcp47: 'es-ES' },
 ] as const;
 
-export type CategoryTone =
-  | 'ocean'
-  | 'aqua'
-  | 'teal'
-  | 'amber'
-  | 'indigo'
-  | 'coral'
-  | 'slate'
-  | 'sky';
+export type CategoryTone = 'ocean' | 'sky' | 'amber' | 'teal';
 
 export interface CategoryMeta {
   value: ComplaintCategory;
@@ -41,31 +30,14 @@ export interface CategoryMeta {
 export const CATEGORY_METADATA: readonly CategoryMeta[] = [
   { value: 'Water Outage', tone: 'ocean' },
   { value: 'Low Water Pressure', tone: 'sky' },
-  { value: 'Water Leaks & Burst Pipes', tone: 'aqua' },
-  { value: 'Water Quality', tone: 'teal' },
-  { value: 'Sewage & Wastewater', tone: 'amber' },
-  { value: 'Water Billing & Metering', tone: 'indigo' },
-  { value: 'Water Customer Service', tone: 'coral' },
-  { value: 'Other Water Issue', tone: 'slate' },
+  { value: 'Water Quality', tone: 'amber' },
+  { value: 'Other Water Issue', tone: 'teal' },
 ] as const;
 
 export function getCategoryTone(category: string): CategoryTone {
   const found = CATEGORY_METADATA.find((c) => c.value === category);
   if (found) return found.tone;
-  switch (category) {
-    case 'Leaks & Pipe Damage':
-      return 'aqua';
-    case 'Sewage & Sanitation':
-      return 'amber';
-    case 'Billing & Metering':
-    case 'Billing':
-      return 'indigo';
-    case 'Customer Service':
-    case 'Service':
-      return 'coral';
-    default:
-      return 'ocean';
-  }
+  return 'teal';
 }
 
 export const ALLOWED_IMAGE_MIME_TYPES = [
@@ -88,7 +60,7 @@ export const ALLOWED_MEDIA_MIME_TYPES = [
 
 export const VALIDATION = {
   CATEGORIES_MIN: 1,
-  CATEGORIES_MAX: 8,
+  CATEGORIES_MAX: 4,
   DETAILS_MAX: 2000,
   AUTHOR_MIN: 1,
   AUTHOR_MAX: 60,
@@ -154,7 +126,7 @@ export interface ReportCategoryStat {
 export interface CommunityReportSummary {
   generatedAt: string;
   language: SupportedLanguage;
-  engine: 'gemini' | 'ondaclara-analytics';
+  engine: 'gemini-user-token' | 'ondaclara-analytics';
   timeframe: 'all' | '7d' | '30d';
   stats: {
     totalComplaints: number;
@@ -174,6 +146,7 @@ export interface CommunityReportSummary {
     recommendedActions: string[];
     closingStatement: string;
     disclaimer: string;
+    waterSafetyWarning: string;
   };
   plainTextReport: string;
 }
@@ -181,5 +154,5 @@ export interface CommunityReportSummary {
 export interface DecodedVoiceReport {
   categories: ComplaintCategory[];
   details: string;
-  engine: 'gemini' | 'ondaclara-nlp';
+  engine: 'gemini-user-token' | 'ondaclara-nlp';
 }

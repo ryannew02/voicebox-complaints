@@ -109,6 +109,13 @@ export function AboutPage({
         </p>
         <p className="disclaimer-sub">{t.disclaimerSub}</p>
       </aside>
+
+      <aside className="water-safety-banner" role="note">
+        <span className="water-safety-badge">
+          {TRANSLATIONS[language].disclaimer.waterSafetyBadge}
+        </span>
+        <span>{TRANSLATIONS[language].disclaimer.waterSafetyText}</span>
+      </aside>
     </section>
   );
 }
