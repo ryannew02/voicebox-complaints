@@ -11,9 +11,7 @@ import { SubmitComplaintPage } from './components/SubmitComplaintPage';
 import {
   auth,
   getStandaloneUrl,
-  getUserGeminiKey,
   isSignedInNonAnonymous,
-  setUserGeminiKey,
   signInWithGoogle,
   signOutUser,
   type SignInResult,
@@ -64,9 +62,6 @@ export function App() {
     message: string;
     needsStandalone: boolean;
   } | null>(null);
-  const [userGeminiKey, setUserGeminiKeyState] = useState<string>(() =>
-    getUserGeminiKey()
-  );
 
   const [ownedComplaintIds, setOwnedComplaintIds] = useState<Set<string>>(
     () => new Set()
@@ -87,11 +82,6 @@ export function App() {
     }
   }, []);
 
-  const handleUpdateGeminiKey = useCallback((nextKey: string) => {
-    setUserGeminiKey(nextKey);
-    setUserGeminiKeyState(nextKey.trim());
-  }, []);
-
   const handleSignIn = useCallback(async (): Promise<SignInResult> => {
     setAuthBanner(null);
     const result = await signInWithGoogle();
@@ -106,7 +96,6 @@ export function App() {
 
   const handleSignOut = useCallback(async () => {
     await signOutUser();
-    setUserGeminiKeyState('');
     setAuthBanner(null);
   }, []);
 
@@ -375,8 +364,6 @@ export function App() {
           <SubmitComplaintPage
             language={language}
             isSignedIn={isSignedIn}
-            userGeminiKey={userGeminiKey}
-            onUpdateGeminiKey={handleUpdateGeminiKey}
             onRequestSignIn={handleSignIn}
             onComplaintCreated={handleComplaintCreated}
             onNavigateBoard={() => navigate('board')}
@@ -397,8 +384,6 @@ export function App() {
             language={language}
             totalComplaints={complaints.length}
             isSignedIn={isSignedIn}
-            userGeminiKey={userGeminiKey}
-            onUpdateGeminiKey={handleUpdateGeminiKey}
             onRequestSignIn={handleSignIn}
             onNavigateSubmit={() => navigate('submit')}
           />

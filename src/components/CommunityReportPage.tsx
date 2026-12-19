@@ -12,14 +12,11 @@ import {
   type CommunityReportSummary,
   type SupportedLanguage,
 } from '../types';
-import { UserGeminiKeyBar } from './UserGeminiKeyBar';
 
 interface CommunityReportPageProps {
   language: SupportedLanguage;
   totalComplaints: number;
   isSignedIn: boolean;
-  userGeminiKey: string;
-  onUpdateGeminiKey: (nextKey: string) => void;
   onRequestSignIn: () => Promise<SignInResult>;
   onNavigateSubmit: () => void;
 }
@@ -30,8 +27,6 @@ export function CommunityReportPage({
   language,
   totalComplaints,
   isSignedIn,
-  userGeminiKey,
-  onUpdateGeminiKey,
   onRequestSignIn,
   onNavigateSubmit,
 }: CommunityReportPageProps) {
@@ -54,8 +49,7 @@ export function CommunityReportPage({
   const loadReport = useCallback(
     async (
       nextLang: SupportedLanguage,
-      nextTimeframe: ReportTimeframe,
-      keyOverride?: string
+      nextTimeframe: ReportTimeframe
     ) => {
       setLoading(true);
       setErrorMessage(null);
@@ -63,8 +57,7 @@ export function CommunityReportPage({
       try {
         const result = await generateCommunitySummaryReport(
           nextLang,
-          nextTimeframe,
-          keyOverride !== undefined ? keyOverride : userGeminiKey
+          nextTimeframe
         );
         setSummary(result);
       } catch (err) {
@@ -77,7 +70,7 @@ export function CommunityReportPage({
         setLoading(false);
       }
     },
-    [userGeminiKey]
+    []
   );
 
   useEffect(() => {
@@ -187,19 +180,6 @@ export function CommunityReportPage({
         </div>
       ) : (
         <>
-          <div className="no-print">
-            <UserGeminiKeyBar
-              language={language}
-              userGeminiKey={userGeminiKey}
-              onUpdateKey={(nextKey) => {
-                onUpdateGeminiKey(nextKey);
-                if (totalComplaints > 0) {
-                  void loadReport(language, timeframe, nextKey);
-                }
-              }}
-            />
-          </div>
-
           <div
             className="report-toolbar no-print"
             role="region"

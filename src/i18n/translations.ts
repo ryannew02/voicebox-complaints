@@ -30,14 +30,6 @@ export interface TranslationBundle {
     voiceLockedBody: string;
     reportLockedTitle: string;
     reportLockedBody: string;
-    geminiKeyTitle: string;
-    geminiKeyHint: string;
-    geminiKeyPlaceholder: string;
-    geminiKeyActiveBadge: string;
-    geminiKeySaveBtn: string;
-    geminiKeyClearBtn: string;
-    geminiKeyGetLink: string;
-    geminiKeyOptionalNote: string;
   };
   categories: Record<ComplaintCategory, string>;
   submit: {
@@ -240,20 +232,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       openStandaloneBtn: 'Open in Browser to Sign In',
       voiceLockedTitle: 'Sign in to use Voice Reporting',
       voiceLockedBody:
-        'You can still submit complaints manually without logging in. Sign in with Google to unlock voice-to-form decoding using your own Gemini tokens.',
+        'You can still submit complaints manually without logging in. Sign in with Google to record your complaint by voice and automatically fill out the form.',
       reportLockedTitle: 'Sign in to generate the Community Report',
       reportLockedBody:
-        'Sign in with Google to unlock the Community Report generator for SABESP and public authorities. Any Gemini AI requests use your own personal Gemini API key and tokens.',
-      geminiKeyTitle: 'Your Gemini API Key (uses your own tokens)',
-      geminiKeyHint:
-        'Kept only in your browser session (cleared on sign-out, never saved to our database). All Gemini AI requests run on your own token quota.',
-      geminiKeyPlaceholder: 'Paste your Gemini API key (optional)...',
-      geminiKeyActiveBadge: 'Using your Gemini tokens',
-      geminiKeySaveBtn: 'Use Key',
-      geminiKeyClearBtn: 'Clear',
-      geminiKeyGetLink: 'Get a free key in Google AI Studio →',
-      geminiKeyOptionalNote:
-        'Without a personal Gemini key, OndaClara uses its free built-in local summary/classifier (0 tokens used).',
+        'Sign in with Google to generate a structured Community Report summarizing resident water complaints for SABESP and public authorities.',
     },
     categories: {
       'Water Outage': 'Water Outage',
@@ -368,8 +350,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copy Formal Report',
       copiedReportBtn: 'Copied!',
       printReportBtn: 'Print / Save PDF',
-      engineGeminiUser: 'Gemini AI (Your Tokens)',
-      engineAnalytics: 'OndaClara Built-In Summary (0 Tokens)',
+      engineGeminiUser: 'Community Summary',
+      engineAnalytics: 'Community Summary',
       generatedAtLabel: 'Generated',
       statTotal: 'Resident Reports',
       statTopIssue: 'Primary Issue',
@@ -512,20 +494,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       openStandaloneBtn: 'Abrir no Navegador para Entrar',
       voiceLockedTitle: 'Entre para usar o Relato por Voz',
       voiceLockedBody:
-        'Você ainda pode enviar reclamações normalmente sem login. Entre com o Google para desbloquear a decodificação por voz usando seus próprios tokens do Gemini.',
+        'Você ainda pode enviar reclamações normalmente sem login. Entre com o Google para gravar sua reclamação por voz e preencher o formulário automaticamente.',
       reportLockedTitle: 'Entre para gerar o Relatório Comunitário',
       reportLockedBody:
-        'Entre com o Google para desbloquear o gerador de Relatório Comunitário para a SABESP e o governo. Qualquer chamada ao Gemini usa sua própria chave e tokens.',
-      geminiKeyTitle: 'Sua Chave API do Gemini (usa seus próprios tokens)',
-      geminiKeyHint:
-        'Mantida apenas na sessão do navegador (apagada ao sair, nunca salva no banco). Todas as chamadas ao Gemini usam sua própria cota de tokens.',
-      geminiKeyPlaceholder: 'Cole sua chave API do Gemini (opcional)...',
-      geminiKeyActiveBadge: 'Usando seus tokens do Gemini',
-      geminiKeySaveBtn: 'Usar Chave',
-      geminiKeyClearBtn: 'Limpar',
-      geminiKeyGetLink: 'Obter chave gratuita no Google AI Studio →',
-      geminiKeyOptionalNote:
-        'Sem uma chave pessoal do Gemini, a OndaClara usa seu motor local gratuito (0 tokens gastos).',
+        'Entre com o Google para gerar um Relatório Comunitário resumindo os relatos de água dos moradores para a SABESP e o poder público.',
     },
     categories: {
       'Water Outage': 'Falta de Água',
@@ -642,8 +614,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copiar Relatório Formal',
       copiedReportBtn: 'Copiado!',
       printReportBtn: 'Imprimir / Salvar PDF',
-      engineGeminiUser: 'Gemini IA (Seus Tokens)',
-      engineAnalytics: 'Síntese Local OndaClara (0 Tokens)',
+      engineGeminiUser: 'Resumo Comunitário',
+      engineAnalytics: 'Resumo Comunitário',
       generatedAtLabel: 'Gerado em',
       statTotal: 'Relatos de Moradores',
       statTopIssue: 'Problema Principal',
@@ -790,20 +762,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       openStandaloneBtn: 'Abrir en Navegador para Iniciar Sesión',
       voiceLockedTitle: 'Inicia sesión para usar el Reporte por Voz',
       voiceLockedBody:
-        'Aún puedes enviar quejas manualmente sin iniciar sesión. Inicia sesión con Google para desbloquear la decodificación por voz usando tus propios tokens de Gemini.',
+        'Aún puedes enviar quejas manualmente sin iniciar sesión. Inicia sesión con Google para grabar tu queja por voz y completar el formulario automáticamente.',
       reportLockedTitle: 'Inicia sesión para generar el Informe Comunitario',
       reportLockedBody:
-        'Inicia sesión con Google para desbloquear el Informe Comunitario para SABESP y autoridades públicas. Cualquier solicitud a Gemini usa tu propia clave y tokens.',
-      geminiKeyTitle: 'Tu Clave API de Gemini (usa tus propios tokens)',
-      geminiKeyHint:
-        'Guardada solo en la sesión de tu navegador (se borra al salir, nunca se guarda en nuestra base de datos). Todas las solicitudes a Gemini usan tu propia cuota.',
-      geminiKeyPlaceholder: 'Pega tu clave API de Gemini (opcional)...',
-      geminiKeyActiveBadge: 'Usando tus tokens de Gemini',
-      geminiKeySaveBtn: 'Usar Clave',
-      geminiKeyClearBtn: 'Limpiar',
-      geminiKeyGetLink: 'Obtener clave gratis en Google AI Studio →',
-      geminiKeyOptionalNote:
-        'Sin una clave personal de Gemini, OndaClara usa su motor local gratuito (0 tokens usados).',
+        'Inicia sesión con Google para generar un Informe Comunitario que resume los reportes de agua de los residentes para SABESP y autoridades públicas.',
     },
     categories: {
       'Water Outage': 'Corte de Agua',
@@ -920,8 +882,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copiar Informe Formal',
       copiedReportBtn: '¡Copiado!',
       printReportBtn: 'Imprimir / Guardar PDF',
-      engineGeminiUser: 'Gemini IA (Tus Tokens)',
-      engineAnalytics: 'Síntesis Local OndaClara (0 Tokens)',
+      engineGeminiUser: 'Resumen Comunitario',
+      engineAnalytics: 'Resumen Comunitario',
       generatedAtLabel: 'Generado',
       statTotal: 'Reportes de Residentes',
       statTopIssue: 'Problema Principal',

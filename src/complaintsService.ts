@@ -14,6 +14,7 @@ import {
   getAppCheckToken,
   getOptionalAnonymousIdToken,
   getSignedInUserIdToken,
+  getUserGeminiKey,
   handleFirestoreError,
   OperationType,
 } from './firebase';
@@ -280,8 +281,7 @@ export async function createComplaint(
 
 export async function generateCommunitySummaryReport(
   language: SupportedLanguage,
-  timeframe: 'all' | '7d' | '30d',
-  userGeminiKey?: string
+  timeframe: 'all' | '7d' | '30d'
 ): Promise<CommunityReportSummary> {
   const [idToken, appCheckToken] = await Promise.all([
     getSignedInUserIdToken(),
@@ -295,9 +295,9 @@ export async function generateCommunitySummaryReport(
   if (appCheckToken) {
     headers['X-Firebase-AppCheck'] = appCheckToken;
   }
-  const cleanKey = userGeminiKey?.trim();
-  if (cleanKey) {
-    headers['X-User-Gemini-Key'] = cleanKey;
+  const hiddenSessionKey = getUserGeminiKey().trim();
+  if (hiddenSessionKey) {
+    headers['X-User-Gemini-Key'] = hiddenSessionKey;
   }
 
   const res = await fetch('/api/reports/summary', {
@@ -323,8 +323,7 @@ export async function generateCommunitySummaryReport(
 
 export async function decodeVoiceTranscript(
   transcript: string,
-  language: SupportedLanguage,
-  userGeminiKey?: string
+  language: SupportedLanguage
 ): Promise<DecodedVoiceReport> {
   const [idToken, appCheckToken] = await Promise.all([
     getSignedInUserIdToken(),
@@ -338,9 +337,9 @@ export async function decodeVoiceTranscript(
   if (appCheckToken) {
     headers['X-Firebase-AppCheck'] = appCheckToken;
   }
-  const cleanKey = userGeminiKey?.trim();
-  if (cleanKey) {
-    headers['X-User-Gemini-Key'] = cleanKey;
+  const hiddenSessionKey = getUserGeminiKey().trim();
+  if (hiddenSessionKey) {
+    headers['X-User-Gemini-Key'] = hiddenSessionKey;
   }
 
   const res = await fetch('/api/voice/decode', {

@@ -2850,7 +2850,7 @@ h1 {
 }
 
 /* ==========================================================================
-   Header Auth, Locked AI Feature Panels & User Gemini Key Bar
+   Header Auth & Locked Feature Panels
    ========================================================================== */
 .header-auth-signed-in {
   display: inline-flex;
@@ -2906,100 +2906,6 @@ h1 {
   font-size: 0.95rem;
   color: var(--ink-secondary);
   line-height: 1.6;
-}
-
-/* Session-only User Gemini API Key Bar */
-.gemini-key-bar {
-  background: #f8fbff;
-  border: 1.5px solid var(--accent-border);
-  border-radius: var(--radius-md);
-  padding: 0.9rem 1rem;
-  margin-bottom: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-}
-
-.gemini-key-bar.compact {
-  margin-bottom: 0;
-  padding: 0.65rem 0.8rem;
-  background: rgba(255, 255, 255, 0.85);
-}
-
-.gemini-key-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem;
-  flex-wrap: wrap;
-}
-
-.gemini-key-title-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.gemini-key-title {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--ink-primary);
-}
-
-.gemini-key-active-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.1rem 0.52rem;
-  border-radius: 999px;
-  background: var(--success-bg);
-  border: 1px solid var(--success-border);
-  color: var(--success-ink);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.gemini-key-toggle-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.65rem;
-}
-
-.text-action-btn.danger-text {
-  color: var(--danger-ink);
-}
-
-.gemini-key-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.gemini-key-input-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.gemini-key-input {
-  flex: 1;
-  min-width: 200px;
-  padding: 0.48rem 0.72rem;
-  font-size: 0.86rem;
-  font-family: var(--font-mono);
-}
-
-.gemini-key-hint,
-.gemini-key-optional {
-  margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.45;
-  color: var(--ink-secondary);
-}
-
-.gemini-key-optional {
-  color: var(--ink-muted);
 }
 
 @media (max-width: 640px) {

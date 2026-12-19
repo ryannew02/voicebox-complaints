@@ -7,7 +7,6 @@ import {
   TRANSLATIONS,
 } from '../i18n/translations';
 import { type ComplaintCategory, type SupportedLanguage } from '../types';
-import { UserGeminiKeyBar } from './UserGeminiKeyBar';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -66,8 +65,6 @@ interface VoiceComplaintRecorderProps {
   language: SupportedLanguage;
   disabled?: boolean;
   isSignedIn: boolean;
-  userGeminiKey: string;
-  onUpdateGeminiKey: (nextKey: string) => void;
   onRequestSignIn: () => Promise<SignInResult>;
   onDecoded: (result: {
     categories: ComplaintCategory[];
@@ -79,8 +76,6 @@ export function VoiceComplaintRecorder({
   language,
   disabled = false,
   isSignedIn,
-  userGeminiKey,
-  onUpdateGeminiKey,
   onRequestSignIn,
   onDecoded,
 }: VoiceComplaintRecorderProps) {
@@ -157,11 +152,7 @@ export function VoiceComplaintRecorder({
     setIsDecoding(true);
     setErrorMsg(null);
     try {
-      const decoded = await decodeVoiceTranscript(
-        combined,
-        language,
-        userGeminiKey
-      );
+      const decoded = await decodeVoiceTranscript(combined, language);
       setFilledCategories(decoded.categories);
       onDecoded({
         categories: decoded.categories,
@@ -478,13 +469,6 @@ export function VoiceComplaintRecorder({
           {errorMsg}
         </p>
       )}
-
-      <UserGeminiKeyBar
-        language={language}
-        userGeminiKey={userGeminiKey}
-        onUpdateKey={onUpdateGeminiKey}
-        compact
-      />
 
       <p className="voice-anonymity-footnote">{t.anonymityNote}</p>
     </div>

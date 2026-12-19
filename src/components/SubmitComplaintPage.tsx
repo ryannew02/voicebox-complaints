@@ -28,8 +28,6 @@ import { WaterCategoryCard } from './WaterCategoryCard';
 interface SubmitComplaintPageProps {
   language: SupportedLanguage;
   isSignedIn: boolean;
-  userGeminiKey: string;
-  onUpdateGeminiKey: (nextKey: string) => void;
   onRequestSignIn: () => Promise<SignInResult>;
   onComplaintCreated: (complaintId: string) => void;
   onNavigateBoard: () => void;
@@ -38,8 +36,6 @@ interface SubmitComplaintPageProps {
 export function SubmitComplaintPage({
   language,
   isSignedIn,
-  userGeminiKey,
-  onUpdateGeminiKey,
   onRequestSignIn,
   onComplaintCreated,
   onNavigateBoard,
@@ -442,8 +438,6 @@ export function SubmitComplaintPage({
               language={language}
               disabled={submitting}
               isSignedIn={isSignedIn}
-              userGeminiKey={userGeminiKey}
-              onUpdateGeminiKey={onUpdateGeminiKey}
               onRequestSignIn={onRequestSignIn}
               onDecoded={({ categories, details: decodedDetails }) => {
                 setSelectedCategories(categories);
