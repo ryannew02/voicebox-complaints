@@ -19,11 +19,13 @@ import {
   ALLOWED_MEDIA_MIME_TYPES,
   COMPLAINT_CATEGORIES,
   VALIDATION,
+  type CommunityReportSummary,
   type Complaint,
   type ComplaintCategory,
   type ComplaintMediaMeta,
   type CreateComplaintResult,
   type NewComplaintInput,
+  type SupportedLanguage,
 } from './types';
 import { base64ChunksToBlobUrl, formatFileSize } from './utils/mediaUpload';
 
@@ -35,6 +37,24 @@ function isValidCategory(value: unknown): value is ComplaintCategory {
     typeof value === 'string' &&
     (COMPLAINT_CATEGORIES as readonly string[]).includes(value)
   );
+}
+
+function normalizeReadCategory(raw: string): ComplaintCategory {
+  if (isValidCategory(raw)) return raw;
+  switch (raw) {
+    case 'Leaks & Pipe Damage':
+      return 'Water Leaks & Burst Pipes';
+    case 'Sewage & Sanitation':
+      return 'Sewage & Wastewater';
+    case 'Billing & Metering':
+    case 'Billing':
+      return 'Water Billing & Metering';
+    case 'Customer Service':
+    case 'Service':
+      return 'Water Customer Service';
+    default:
+      return 'Other Water Issue';
+  }
 }
 
 function parseMediaMeta(raw: unknown): ComplaintMediaMeta[] {
@@ -96,17 +116,21 @@ export function subscribeToComplaints(
           );
         }
 
-        let categories: string[] = [];
+        let rawCategories: string[] = [];
         if (Array.isArray(data.categories)) {
-          categories = data.categories.filter(
+          rawCategories = data.categories.filter(
             (c): c is string => typeof c === 'string' && c.trim().length > 0
           );
         } else if (typeof data.category === 'string' && data.category.trim()) {
-          categories = [data.category.trim()];
+          rawCategories = [data.category.trim()];
         }
-        if (categories.length === 0) {
-          categories = ['Other'];
-        }
+        const categories = Array.from(
+          new Set(
+            (rawCategories.length > 0 ? rawCategories : ['Other Water Issue']).map(
+              normalizeReadCategory
+            )
+          )
+        );
 
         const details =
           typeof data.details === 'string'
@@ -161,7 +185,7 @@ export async function createComplaint(
     uniqueCategories.length < VALIDATION.CATEGORIES_MIN ||
     uniqueCategories.length > VALIDATION.CATEGORIES_MAX
   ) {
-    throw new Error('Please select at least one category for your complaint.');
+    throw new Error('Please select at least one water category for your complaint.');
   }
 
   const details = input.details.trim();
@@ -195,7 +219,9 @@ export async function createComplaint(
   formData.append('isAnonymous', String(Boolean(input.isAnonymous)));
   formData.append(
     'authorName',
-    input.isAnonymous ? 'Anonymous' : input.authorName.trim().slice(0, VALIDATION.AUTHOR_MAX)
+    input.isAnonymous
+      ? 'Anonymous'
+      : input.authorName.trim().slice(0, VALIDATION.AUTHOR_MAX)
   );
   formData.append('website', input.honeypot);
 
@@ -250,11 +276,46 @@ export async function createComplaint(
     };
 
     xhr.onerror = () => {
-      reject(new Error('Network error while submitting your complaint. Please try again.'));
+      reject(
+        new Error('Network error while submitting your complaint. Please try again.')
+      );
     };
 
     xhr.send(formData);
   });
+}
+
+export async function generateCommunitySummaryReport(
+  language: SupportedLanguage,
+  timeframe: 'all' | '7d' | '30d'
+): Promise<CommunityReportSummary> {
+  const appCheckToken = await getAppCheckToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (appCheckToken) {
+    headers['X-Firebase-AppCheck'] = appCheckToken;
+  }
+
+  const res = await fetch('/api/reports/summary', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ language, timeframe }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as
+    | CommunityReportSummary
+    | { error?: string };
+
+  if (!res.ok) {
+    const message =
+      'error' in data && typeof data.error === 'string'
+        ? data.error
+        : `Could not generate report (HTTP ${res.status}).`;
+    throw new Error(message);
+  }
+
+  return data as CommunityReportSummary;
 }
 
 export async function fetchOwnedComplaintIds(): Promise<string[]> {

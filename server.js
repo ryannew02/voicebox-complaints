@@ -6,8 +6,21 @@ import express from 'express';
 import { initializeApp } from 'firebase-admin/app';
 import { getAppCheck } from 'firebase-admin/app-check';
 import { getAuth } from 'firebase-admin/auth';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import multer from 'multer';
+import { generateCommunityReport } from './reportSynthesizer.js';
+import {
+  ALLOWED_IMAGE_MIMES,
+  ALLOWED_VIDEO_MIMES,
+  MAX_MEDIA_FILES,
+  MAX_TOTAL_MEDIA_BYTES,
+  matchesMagicBytes,
+  parseAndValidateComplaintPayload,
+  sanitizeFileName,
+  validateComplaintId,
+  validateDeleteCodeInput,
+  validateReportRequest,
+} from './serverSecurity.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,35 +40,6 @@ const COMPLAINTS_COLLECTION = 'complaints';
 const MEDIA_CHUNKS_SUBCOLLECTION = 'mediaChunks';
 const OWNERS_COLLECTION = 'complaintOwners';
 
-const ALLOWED_CATEGORIES = new Set([
-  'Water Outage',
-  'Leaks & Pipe Damage',
-  'Water Quality',
-  'Sewage & Sanitation',
-  'Billing & Metering',
-  'Customer Service',
-  'Street & Sidewalk Repair',
-  'Other',
-]);
-
-const ALLOWED_IMAGE_MIMES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-]);
-
-const ALLOWED_VIDEO_MIMES = new Set([
-  'video/mp4',
-  'video/webm',
-  'video/quicktime',
-]);
-
-const MAX_DETAILS_LENGTH = 2000;
-const MAX_AUTHOR_LENGTH = 60;
-const MAX_MEDIA_FILES = 4;
-const MAX_TOTAL_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB total per post
-const MAX_FILENAME_LENGTH = 120;
 const CHUNK_CHAR_SIZE = 500_000;
 
 const CREATE_RATE_LIMIT_MAX = 5;
@@ -63,6 +47,10 @@ const CREATE_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 const DELETE_CODE_FAIL_MAX = 15;
 const DELETE_CODE_FAIL_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+
+const REPORT_RATE_LIMIT_MAX = 15;
+const REPORT_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const REPORT_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
 const APP_CHECK_ENFORCED = process.env.APP_CHECK_ENFORCED === 'true';
 
@@ -74,20 +62,11 @@ function generateDeleteCode() {
   for (let i = 0; i < 12; i += 1) {
     chars += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   }
-  return `VB-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+  return `OC-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
-function normalizeDeleteCode(raw) {
-  return String(raw || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
-}
-
-function hashDeleteCode(code) {
-  return crypto
-    .createHash('sha256')
-    .update(normalizeDeleteCode(code))
-    .digest('hex');
+function hashDeleteCode(normalizedCode) {
+  return crypto.createHash('sha256').update(normalizedCode).digest('hex');
 }
 
 function safeHexEqual(a, b) {
@@ -180,56 +159,16 @@ const deleteCodeFailLimiter = createSlidingWindowLimiter(
   DELETE_CODE_FAIL_MAX,
   DELETE_CODE_FAIL_WINDOW_MS
 );
+const reportLimiter = createSlidingWindowLimiter(
+  REPORT_RATE_LIMIT_MAX,
+  REPORT_RATE_LIMIT_WINDOW_MS
+);
+const reportCache = new Map();
 
 function getClientIp(req) {
   // Rely on Express trust proxy = 1 (Cloud Run appends the real client IP on the right),
-  // rather than manually reading the spoofable leftmost X-Forwarded-For entry.
+  // preventing spoofed leftmost X-Forwarded-For bypasses.
   return req.ip || req.socket.remoteAddress || 'unknown';
-}
-
-function sanitizeFileName(name) {
-  const cleaned = String(name || '')
-    .trim()
-    .replace(/[^\w.\- ()]/g, '_');
-  return (cleaned || 'attachment').slice(0, MAX_FILENAME_LENGTH);
-}
-
-function matchesMagicBytes(buffer, mimeType) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false;
-
-  switch (mimeType) {
-    case 'image/jpeg':
-      return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-    case 'image/png':
-      return (
-        buffer[0] === 0x89 &&
-        buffer[1] === 0x50 &&
-        buffer[2] === 0x4e &&
-        buffer[3] === 0x47
-      );
-    case 'image/gif':
-      return (
-        buffer.subarray(0, 6).toString('ascii') === 'GIF87a' ||
-        buffer.subarray(0, 6).toString('ascii') === 'GIF89a'
-      );
-    case 'image/webp':
-      return (
-        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
-        buffer.subarray(8, 12).toString('ascii') === 'WEBP'
-      );
-    case 'video/mp4':
-    case 'video/quicktime':
-      return buffer.subarray(4, 8).toString('ascii') === 'ftyp';
-    case 'video/webm':
-      return (
-        buffer[0] === 0x1a &&
-        buffer[1] === 0x45 &&
-        buffer[2] === 0xdf &&
-        buffer[3] === 0xa3
-      );
-    default:
-      return false;
-  }
 }
 
 async function verifyAppCheckMiddleware(req, res, next) {
@@ -289,14 +228,39 @@ app.set('trust proxy', 1);
 
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=()'
+  );
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self' https://www.google.com https://www.gstatic.com https://apis.google.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' blob: data: https://www.google.com",
+      "media-src 'self' blob:",
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://www.google.com",
+      "frame-src https://www.google.com https://recaptcha.google.com",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ')
+  );
   next();
 });
 
 app.use(express.json({ limit: '64kb' }));
 
 app.get('/healthz', (_req, res) => {
-  res.status(200).json({ status: 'ok', appCheckEnforced: APP_CHECK_ENFORCED });
+  res.status(200).json({
+    status: 'ok',
+    brand: 'OndaClara',
+    appCheckEnforced: APP_CHECK_ENFORCED,
+  });
 });
 
 // Return complaint IDs created by the caller's current silent anonymous session
@@ -322,7 +286,99 @@ app.get('/api/my-complaints', verifyAppCheckMiddleware, async (req, res) => {
   }
 });
 
-// Create a new public complaint (rate-limited, honeypot-checked, validated, privacy-hardened)
+// Generate an AI community water report for SABESP / government officials
+app.post('/api/reports/summary', verifyAppCheckMiddleware, async (req, res) => {
+  const parsedReq = validateReportRequest(req.body);
+  if (!parsedReq.ok) {
+    return res.status(parsedReq.status).json({ error: parsedReq.error });
+  }
+
+  const clientIp = getClientIp(req);
+  const limitRes = reportLimiter.consume(clientIp);
+  if (!limitRes.allowed) {
+    res.setHeader('Retry-After', String(limitRes.retryAfterSec));
+    return res.status(429).json({
+      error:
+        'Report generation rate limit reached. Please wait before requesting another summary.',
+    });
+  }
+
+  const { language, timeframe } = parsedReq.data;
+
+  try {
+    let queryRef = adminDb
+      .collection(COMPLAINTS_COLLECTION)
+      .orderBy('createdAt', 'desc');
+
+    if (timeframe === '7d' || timeframe === '30d') {
+      const days = timeframe === '7d' ? 7 : 30;
+      const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      queryRef = queryRef.where('createdAt', '>=', Timestamp.fromDate(sinceDate));
+    }
+
+    const snap = await queryRef.limit(200).get();
+    const complaints = snap.docs.map((docSnap) => {
+      const data = docSnap.data();
+      let createdAt = null;
+      if (data.createdAt instanceof Timestamp) {
+        createdAt = data.createdAt.toDate();
+      } else if (
+        data.createdAt &&
+        typeof data.createdAt.seconds === 'number'
+      ) {
+        createdAt = new Date(data.createdAt.seconds * 1000);
+      }
+      return {
+        id: docSnap.id,
+        categories: Array.isArray(data.categories)
+          ? data.categories
+          : typeof data.category === 'string'
+            ? [data.category]
+            : ['Other Water Issue'],
+        details:
+          typeof data.details === 'string'
+            ? data.details
+            : typeof data.body === 'string'
+              ? data.body
+              : '',
+        media: Array.isArray(data.media) ? data.media : [],
+        createdAt,
+      };
+    });
+
+    const latestId = complaints[0]?.id || 'empty';
+    const cacheKey = `${language}:${timeframe}:${complaints.length}:${latestId}`;
+    const cached = reportCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return res.status(200).json(cached.payload);
+    }
+
+    const summary = await generateCommunityReport({
+      complaints,
+      language,
+      timeframe,
+    });
+
+    reportCache.set(cacheKey, {
+      expiresAt: Date.now() + REPORT_CACHE_TTL_MS,
+      payload: summary,
+    });
+    if (reportCache.size > 30) {
+      const oldestKey = reportCache.keys().next().value;
+      if (oldestKey) reportCache.delete(oldestKey);
+    }
+
+    return res.status(200).json(summary);
+  } catch (err) {
+    console.error('Failed to generate community water report:', err);
+    reportLimiter.release(clientIp, limitRes.token);
+    return res.status(500).json({
+      error: 'Could not generate the community report right now. Please try again.',
+    });
+  }
+});
+
+// Create a new public water complaint (rate-limited, honeypot-checked, validated, privacy-hardened)
 app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
   upload.array('media', MAX_MEDIA_FILES)(req, res, async (uploadErr) => {
     if (uploadErr) {
@@ -348,12 +404,12 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
       typeof req.body?.website === 'string' ? req.body.website.trim() : '';
     if (honeypot.length > 0) {
       return res.status(201).json({
-        id: `vb_${crypto.randomBytes(6).toString('hex')}`,
+        id: `oc_${crypto.randomBytes(6).toString('hex')}`,
         deleteCode: generateDeleteCode(),
       });
     }
 
-    // 2. IP-based rate limit: max 5 complaints per IP per hour
+    // 2. Pre-check IP rate limit: max 5 complaints per IP per hour
     const clientIp = getClientIp(req);
     const limitStatus = createPostLimiter.check(clientIp);
     if (!limitStatus.allowed) {
@@ -373,60 +429,14 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
       });
     }
 
-    // 4. Validate categories
-    let rawCategories;
-    try {
-      rawCategories =
-        typeof req.body?.categories === 'string'
-          ? JSON.parse(req.body.categories)
-          : req.body?.categories;
-    } catch {
-      return res.status(400).json({ error: 'Invalid categories format.' });
+    // 4. Strictly parse & validate text fields against allowlists & exploit patterns
+    const validated = parseAndValidateComplaintPayload(req.body);
+    if (!validated.ok) {
+      return res.status(validated.status).json({ error: validated.error });
     }
+    const { categories, details, isAnonymous, authorName } = validated.data;
 
-    if (!Array.isArray(rawCategories)) {
-      return res
-        .status(400)
-        .json({ error: 'Please select at least one category.' });
-    }
-
-    const categories = Array.from(
-      new Set(
-        rawCategories.filter(
-          (c) => typeof c === 'string' && ALLOWED_CATEGORIES.has(c)
-        )
-      )
-    );
-    if (categories.length < 1 || categories.length > ALLOWED_CATEGORIES.size) {
-      return res
-        .status(400)
-        .json({ error: 'Please select at least one valid category.' });
-    }
-
-    // 5. Validate details & author attribution
-    const details =
-      typeof req.body?.details === 'string' ? req.body.details.trim() : '';
-    if (details.length > MAX_DETAILS_LENGTH) {
-      return res.status(400).json({
-        error: `Additional details must be ${MAX_DETAILS_LENGTH} characters or fewer.`,
-      });
-    }
-
-    const isAnonymous = String(req.body?.isAnonymous) !== 'false';
-    const rawAuthor = isAnonymous
-      ? 'Anonymous'
-      : String(req.body?.authorName || '').trim() || 'Community Member';
-    const authorName = rawAuthor.replace(/[\r\n\t]/g, ' ').slice(0, MAX_AUTHOR_LENGTH);
-    if (!authorName) {
-      return res.status(400).json({ error: 'Invalid display name.' });
-    }
-    if (!isAnonymous && /[^\s@]+@[^\s@]+\.[^\s@]+/.test(authorName)) {
-      return res.status(400).json({
-        error: 'Please do not enter an email address as your public display name.',
-      });
-    }
-
-    // 6. Validate uploaded media files (MIME, magic bytes, 10MB total cap)
+    // 5. Validate uploaded media files (MIME, magic bytes, 10MB total cap)
     const uploadedFiles = Array.isArray(req.files) ? req.files : [];
     if (uploadedFiles.length > MAX_MEDIA_FILES) {
       return res.status(400).json({
@@ -485,7 +495,7 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
       });
     }
 
-    // 7. Atomically reserve rate-limit slot before async Firestore writes (prevents concurrent burst bypass)
+    // 6. Atomically reserve rate-limit slot before async Firestore writes
     const rateReservation = createPostLimiter.consume(clientIp);
     if (!rateReservation.allowed) {
       res.setHeader('Retry-After', String(rateReservation.retryAfterSec));
@@ -495,9 +505,10 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
       });
     }
 
-    // 8. Persist public complaint (no ownerId!), mediaChunks, and private owner record
+    // 7. Persist public complaint (no ownerId!), mediaChunks, and private owner record
     const deleteCode = generateDeleteCode();
-    const deleteCodeHash = hashDeleteCode(deleteCode);
+    const normalizedCode = validateDeleteCodeInput(deleteCode);
+    const deleteCodeHash = hashDeleteCode(normalizedCode);
     const complaintRef = adminDb.collection(COMPLAINTS_COLLECTION).doc();
     const complaintId = complaintRef.id;
     const ownerRef = adminDb.collection(OWNERS_COLLECTION).doc(complaintId);
@@ -506,7 +517,6 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
     try {
       const timestamp = FieldValue.serverTimestamp();
 
-      // Write public complaint + private owner record atomically
       const initBatch = adminDb.batch();
       initBatch.set(complaintRef, {
         categories,
@@ -523,7 +533,6 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
       });
       await initBatch.commit();
 
-      // Write media chunks in small batches (stays well under Firestore 10 MiB batch limit)
       const allChunks = [];
       for (const item of preparedMedia) {
         item.chunks.forEach((chunkData, chunkIndex) => {
@@ -555,6 +564,9 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
         await batch.commit();
       }
 
+      // Invalidate cached report summaries when a new complaint is added
+      reportCache.clear();
+
       return res.status(201).json({
         id: complaintId,
         deleteCode,
@@ -562,7 +574,6 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
     } catch (err) {
       console.error('Failed to persist complaint:', err);
       createPostLimiter.release(clientIp, rateReservation.token);
-      // Roll back partial documents on failure
       try {
         for (const ref of writtenChunkRefs) {
           await ref.delete().catch(() => undefined);
@@ -581,23 +592,31 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
 
 // Delete a complaint via same-browser anonymous UID OR one-time deletion code
 app.delete('/api/complaints/:id', verifyAppCheckMiddleware, async (req, res) => {
-  const complaintId = String(req.params.id || '').trim();
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(complaintId)) {
+  const complaintId = validateComplaintId(req.params.id);
+  if (!complaintId) {
     return res.status(400).json({ error: 'Invalid complaint ID.' });
   }
 
   const clientIp = getClientIp(req);
-  const providedCode =
+  const rawCode =
     typeof req.body?.deleteCode === 'string'
-      ? req.body.deleteCode.trim()
-      : String(req.header('X-Delete-Code') || '').trim();
+      ? req.body.deleteCode
+      : req.header('X-Delete-Code') || '';
+  const hasCodeInput = rawCode.trim().length > 0;
+  const normalizedCode = hasCodeInput ? validateDeleteCodeInput(rawCode) : null;
 
-  if (providedCode) {
+  if (hasCodeInput) {
     const codeLimit = deleteCodeFailLimiter.check(clientIp);
     if (!codeLimit.allowed) {
       res.setHeader('Retry-After', String(codeLimit.retryAfterSec));
       return res.status(429).json({
         error: 'Too many failed deletion code attempts. Please try again later.',
+      });
+    }
+    if (!normalizedCode) {
+      deleteCodeFailLimiter.record(clientIp);
+      return res.status(403).json({
+        error: 'Incorrect deletion code format for this complaint.',
       });
     }
   }
@@ -632,9 +651,9 @@ app.delete('/api/complaints/:id', verifyAppCheckMiddleware, async (req, res) => 
     }
 
     // Option B: Cross-device one-time secret deletion code match (SHA-256)
-    if (!authorized && providedCode) {
+    if (!authorized && normalizedCode) {
       if (expectedCodeHash) {
-        const candidateHash = hashDeleteCode(providedCode);
+        const candidateHash = hashDeleteCode(normalizedCode);
         if (safeHexEqual(candidateHash, expectedCodeHash)) {
           authorized = true;
         }
@@ -654,7 +673,6 @@ app.delete('/api/complaints/:id', verifyAppCheckMiddleware, async (req, res) => 
       });
     }
 
-    // Delete media chunks in batches, then complaint + owner record
     const chunksSnap = await complaintRef
       .collection(MEDIA_CHUNKS_SUBCOLLECTION)
       .get();
@@ -674,6 +692,7 @@ app.delete('/api/complaints/:id', verifyAppCheckMiddleware, async (req, res) => 
       await batch.commit();
     }
 
+    reportCache.clear();
     return res.status(200).json({ deleted: true, id: complaintId });
   } catch (err) {
     console.error('Error deleting complaint:', err);
@@ -690,14 +709,17 @@ app.use(
   })
 );
 
-app.get(['/', '/complaints', '/complaints/*', '/about'], (_req, res) => {
-  res.sendFile(path.join(distDir, 'index.html'));
-});
+app.get(
+  ['/', '/complaints', '/complaints/*', '/report', '/about'],
+  (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  }
+);
 
 app.use((_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));
 });
 
 app.listen(port, host, () => {
-  console.log(`Server listening on http://localhost:${port}`);
+  console.log(`OndaClara server listening on http://localhost:${port}`);
 });

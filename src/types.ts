@@ -1,15 +1,27 @@
 export const COMPLAINT_CATEGORIES = [
   'Water Outage',
-  'Leaks & Pipe Damage',
+  'Low Water Pressure',
+  'Water Leaks & Burst Pipes',
   'Water Quality',
-  'Sewage & Sanitation',
-  'Billing & Metering',
-  'Customer Service',
-  'Street & Sidewalk Repair',
-  'Other',
+  'Sewage & Wastewater',
+  'Water Billing & Metering',
+  'Water Customer Service',
+  'Other Water Issue',
 ] as const;
 
 export type ComplaintCategory = (typeof COMPLAINT_CATEGORIES)[number];
+
+export type SupportedLanguage = 'en' | 'pt' | 'es';
+
+export const SUPPORTED_LANGUAGES: readonly {
+  code: SupportedLanguage;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { code: 'en', label: 'English', shortLabel: 'EN' },
+  { code: 'pt', label: 'Português', shortLabel: 'PT' },
+  { code: 'es', label: 'Español', shortLabel: 'ES' },
+] as const;
 
 export type CategoryTone =
   | 'ocean'
@@ -23,65 +35,34 @@ export type CategoryTone =
 
 export interface CategoryMeta {
   value: ComplaintCategory;
-  description: string;
   tone: CategoryTone;
 }
 
 export const CATEGORY_METADATA: readonly CategoryMeta[] = [
-  {
-    value: 'Water Outage',
-    description: 'No water, low pressure, or unscheduled shutoffs',
-    tone: 'ocean',
-  },
-  {
-    value: 'Leaks & Pipe Damage',
-    description: 'Burst mains, street leaks, or broken connections',
-    tone: 'aqua',
-  },
-  {
-    value: 'Water Quality',
-    description: 'Discoloration, odor, sediment, or taste concerns',
-    tone: 'teal',
-  },
-  {
-    value: 'Sewage & Sanitation',
-    description: 'Backups, overflows, or drainage blockages',
-    tone: 'amber',
-  },
-  {
-    value: 'Billing & Metering',
-    description: 'Overcharges, meter errors, or disputed invoices',
-    tone: 'indigo',
-  },
-  {
-    value: 'Customer Service',
-    description: 'Delayed repairs, missed appointments, or poor support',
-    tone: 'coral',
-  },
-  {
-    value: 'Street & Sidewalk Repair',
-    description: 'Unfinished pavement or trench restoration after work',
-    tone: 'slate',
-  },
-  {
-    value: 'Other',
-    description: 'Any other water or public utility concern',
-    tone: 'sky',
-  },
+  { value: 'Water Outage', tone: 'ocean' },
+  { value: 'Low Water Pressure', tone: 'sky' },
+  { value: 'Water Leaks & Burst Pipes', tone: 'aqua' },
+  { value: 'Water Quality', tone: 'teal' },
+  { value: 'Sewage & Wastewater', tone: 'amber' },
+  { value: 'Water Billing & Metering', tone: 'indigo' },
+  { value: 'Water Customer Service', tone: 'coral' },
+  { value: 'Other Water Issue', tone: 'slate' },
 ] as const;
 
 export function getCategoryTone(category: string): CategoryTone {
   const found = CATEGORY_METADATA.find((c) => c.value === category);
   if (found) return found.tone;
   switch (category) {
-    case 'Service':
-      return 'coral';
+    case 'Leaks & Pipe Damage':
+      return 'aqua';
+    case 'Sewage & Sanitation':
+      return 'amber';
+    case 'Billing & Metering':
     case 'Billing':
       return 'indigo';
-    case 'Facilities':
-      return 'slate';
-    case 'Product':
-      return 'teal';
+    case 'Customer Service':
+    case 'Service':
+      return 'coral';
     default:
       return 'ocean';
   }
@@ -162,4 +143,37 @@ export interface NewComplaintInput {
 export interface CreateComplaintResult {
   id: string;
   deleteCode: string;
+}
+
+export interface ReportCategoryStat {
+  category: string;
+  count: number;
+  percentage: number;
+}
+
+export interface CommunityReportSummary {
+  generatedAt: string;
+  language: SupportedLanguage;
+  engine: 'gemini' | 'ondaclara-analytics';
+  timeframe: 'all' | '7d' | '30d';
+  stats: {
+    totalComplaints: number;
+    complaintsWithMedia: number;
+    totalPhotos: number;
+    totalVideos: number;
+    dateRangeLabel: string;
+    topCategory: string | null;
+    categoryBreakdown: ReportCategoryStat[];
+  };
+  report: {
+    title: string;
+    recipient: string;
+    executiveSummary: string;
+    priorityConcerns: string[];
+    residentObservations: string[];
+    recommendedActions: string[];
+    closingStatement: string;
+    disclaimer: string;
+  };
+  plainTextReport: string;
 }

@@ -7,16 +7,19 @@ import {
   type FormEvent,
 } from 'react';
 import { createComplaint } from '../complaintsService';
+import { getCategoryLabel, TRANSLATIONS } from '../i18n/translations';
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   CATEGORY_METADATA,
   VALIDATION,
   type ComplaintCategory,
   type PreparedMediaFile,
+  type SupportedLanguage,
 } from '../types';
 import { formatFileSize, prepareMediaFile } from '../utils/mediaUpload';
 
 interface SubmitComplaintPageProps {
+  language: SupportedLanguage;
   totalComplaints: number;
   onComplaintCreated: (complaintId: string) => void;
   onNavigateBoard: () => void;
@@ -24,11 +27,15 @@ interface SubmitComplaintPageProps {
 }
 
 export function SubmitComplaintPage({
+  language,
   totalComplaints,
   onComplaintCreated,
   onNavigateBoard,
   onNavigateAbout,
 }: SubmitComplaintPageProps) {
+  const t = TRANSLATIONS[language].submit;
+  const catStrings = TRANSLATIONS[language].categories;
+
   const [selectedCategories, setSelectedCategories] = useState<
     ComplaintCategory[]
   >([]);
@@ -79,9 +86,7 @@ export function SubmitComplaintPage({
 
     const remainingSlots = VALIDATION.MEDIA_MAX_FILES - mediaFiles.length;
     if (remainingSlots <= 0) {
-      setMediaNotice(
-        `You can attach up to ${VALIDATION.MEDIA_MAX_FILES} photos or videos per complaint.`
-      );
+      setMediaNotice(t.dropzoneMaxReached);
       return;
     }
 
@@ -99,7 +104,7 @@ export function SubmitComplaintPage({
         if (runningBytes + result.sizeBytes > VALIDATION.MEDIA_MAX_TOTAL_BYTES) {
           URL.revokeObjectURL(result.previewUrl);
           errors.push(
-            `"${result.fileName}" (${formatFileSize(result.sizeBytes)}) would exceed the ${formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)} total media limit per post.`
+            `"${result.fileName}" (${formatFileSize(result.sizeBytes)}): ${t.errMediaLimit(formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES))}`
           );
           continue;
         }
@@ -119,9 +124,7 @@ export function SubmitComplaintPage({
     }
 
     if (skippedCount > 0) {
-      errors.push(
-        `Only ${VALIDATION.MEDIA_MAX_FILES} attachments are allowed per complaint (${skippedCount} extra file${skippedCount === 1 ? '' : 's'} skipped).`
-      );
+      errors.push(`${t.dropzoneMaxReached} (+${skippedCount})`);
     }
 
     if (errors.length > 0) {
@@ -182,30 +185,24 @@ export function SubmitComplaintPage({
     setCopiedCode(false);
 
     if (selectedCategories.length < VALIDATION.CATEGORIES_MIN) {
-      setErrorMessage(
-        'Please select at least one category that describes your issue.'
-      );
+      setErrorMessage(t.errSelectCategory);
       return;
     }
 
     if (details.trim().length > VALIDATION.DETAILS_MAX) {
-      setErrorMessage(
-        `Additional details must be ${VALIDATION.DETAILS_MAX} characters or fewer.`
-      );
+      setErrorMessage(t.errDetailsLength(VALIDATION.DETAILS_MAX));
       return;
     }
 
     if (totalMediaBytes > VALIDATION.MEDIA_MAX_TOTAL_BYTES) {
       setErrorMessage(
-        `Total media size exceeds the ${formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)} limit per post.`
+        t.errMediaLimit(formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES))
       );
       return;
     }
 
     if (processingMedia) {
-      setErrorMessage(
-        'Please wait while your selected photos or videos finish preparing.'
-      );
+      setErrorMessage(t.errMediaProcessing);
       return;
     }
 
@@ -221,7 +218,7 @@ export function SubmitComplaintPage({
           media: mediaFiles,
           authorName: isAnonymous
             ? 'Anonymous'
-            : authorName.trim() || 'Community Member',
+            : authorName.trim() || t.communityMemberLabel,
           isAnonymous,
           honeypot,
         },
@@ -257,13 +254,9 @@ export function SubmitComplaintPage({
   return (
     <section aria-labelledby="submit-heading">
       <div className="page-header">
-        <span className="page-kicker">Instant Community Reporting</span>
-        <h1 id="submit-heading">File a complaint</h1>
-        <p className="page-lead">
-          No account or login needed. Select every category that applies, add
-          optional details or photo/video evidence, and publish straight to the
-          Public Complaints board.
-        </p>
+        <span className="page-kicker">{t.kicker}</span>
+        <h1 id="submit-heading">{t.heading}</h1>
+        <p className="page-lead">{t.lead}</p>
       </div>
 
       <div className="submit-layout">
@@ -290,19 +283,21 @@ export function SubmitComplaintPage({
 
             {submittedInfo && (
               <div className="alert alert-success" role="status">
-                <span className="alert-title">Complaint published</span>
+                <span className="alert-title">{t.publishedTitle}</span>
                 <span>
-                  Your report tagged{' '}
-                  <strong>{submittedInfo.categories.join(', ')}</strong> is now
-                  live on the Public Complaints page.
+                  {t.publishedBodyPrefix}
+                  <strong>
+                    {submittedInfo.categories
+                      .map((c) => getCategoryLabel(c, language))
+                      .join(', ')}
+                  </strong>
+                  {t.publishedBodySuffix}
                 </span>
 
                 <div className="delete-code-card">
                   <div className="delete-code-header">
-                    <strong>Save this code to delete your post later</strong>
-                    <span className="delete-code-hint">
-                      Works from any device &middot; Shown once only
-                    </span>
+                    <strong>{t.saveCodeTitle}</strong>
+                    <span className="delete-code-hint">{t.saveCodeHint}</span>
                   </div>
                   <div className="delete-code-row">
                     <code
@@ -317,7 +312,7 @@ export function SubmitComplaintPage({
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleCopyCode(submittedInfo.deleteCode)}
                     >
-                      {copiedCode ? 'Copied!' : 'Copy code'}
+                      {copiedCode ? t.copied : t.copyCode}
                     </button>
                   </div>
                 </div>
@@ -329,7 +324,7 @@ export function SubmitComplaintPage({
                     className="btn btn-primary btn-sm"
                     onClick={onNavigateBoard}
                   >
-                    View Public Complaints
+                    {t.viewBoardBtn}
                   </button>
                 </div>
               </div>
@@ -337,7 +332,7 @@ export function SubmitComplaintPage({
 
             {errorMessage && (
               <div className="alert alert-error" role="alert">
-                <span className="alert-title">Unable to submit</span>
+                <span className="alert-title">{t.errorTitle}</span>
                 <span>{errorMessage}</span>
               </div>
             )}
@@ -345,11 +340,12 @@ export function SubmitComplaintPage({
             <div className="field-group">
               <div className="field-label-row">
                 <span id="categories-group-label" className="field-label">
-                  Categories <span className="required-pill">Select 1+</span>
+                  {t.categoriesLabel}{' '}
+                  <span className="required-pill">{t.selectOnePlus}</span>
                 </span>
                 <div className="selection-meta">
                   <span className="field-counter">
-                    {selectedCategories.length} selected
+                    {t.selectedCount(selectedCategories.length)}
                   </span>
                   {selectedCategories.length > 0 && (
                     <button
@@ -357,7 +353,7 @@ export function SubmitComplaintPage({
                       className="text-action-btn"
                       onClick={() => setSelectedCategories([])}
                     >
-                      Clear
+                      {t.clearBtn}
                     </button>
                   )}
                 </div>
@@ -373,6 +369,7 @@ export function SubmitComplaintPage({
                   const slug = cat.value
                     .toLowerCase()
                     .replace(/[^a-z0-9]+/g, '-');
+                  const localized = catStrings[cat.value];
                   return (
                     <button
                       key={cat.value}
@@ -387,7 +384,7 @@ export function SubmitComplaintPage({
                       <span className="category-option-top">
                         <span className="category-dot" aria-hidden="true" />
                         <span className="category-option-name">
-                          {cat.value}
+                          {localized.label}
                         </span>
                         <span
                           className={`category-check ${
@@ -399,7 +396,7 @@ export function SubmitComplaintPage({
                         </span>
                       </span>
                       <span className="category-option-desc">
-                        {cat.description}
+                        {localized.description}
                       </span>
                     </button>
                   );
@@ -410,8 +407,8 @@ export function SubmitComplaintPage({
             <div className="field-group">
               <div className="field-label-row">
                 <label htmlFor="complaint-details" className="field-label">
-                  Additional details{' '}
-                  <span className="optional-pill">Optional</span>
+                  {t.detailsLabel}{' '}
+                  <span className="optional-pill">{t.optionalBadge}</span>
                 </label>
                 <span
                   className={`field-counter ${
@@ -427,27 +424,27 @@ export function SubmitComplaintPage({
                 id="complaint-details"
                 name="details"
                 className="textarea-input"
-                placeholder="Add neighborhood or street name, when the issue began, how long it has lasted, or any extra context..."
+                placeholder={t.detailsPlaceholder}
                 value={details}
                 onChange={(e) => setDetails(e.target.value)}
                 maxLength={VALIDATION.DETAILS_MAX}
               />
-              <p className="field-hint">
-                Avoid sharing private passwords, personal IDs, or full phone
-                numbers on the public board.
-              </p>
+              <p className="field-hint">{t.detailsHint}</p>
             </div>
 
             <div className="field-group">
               <div className="field-label-row">
                 <label htmlFor="complaint-media-input" className="field-label">
-                  Photos &amp; Videos{' '}
-                  <span className="optional-pill">Optional</span>
+                  {t.mediaLabel}{' '}
+                  <span className="optional-pill">{t.optionalBadge}</span>
                 </label>
                 <span className="field-counter">
-                  {mediaFiles.length}/{VALIDATION.MEDIA_MAX_FILES} files &middot;{' '}
-                  {formatFileSize(totalMediaBytes)}/
-                  {formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)}
+                  {t.filesCounter(
+                    mediaFiles.length,
+                    VALIDATION.MEDIA_MAX_FILES,
+                    formatFileSize(totalMediaBytes),
+                    formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)
+                  )}
                 </span>
               </div>
 
@@ -492,16 +489,13 @@ export function SubmitComplaintPage({
                 </div>
                 <p className="dropzone-title">
                   {processingMedia
-                    ? 'Preparing your media...'
+                    ? t.dropzonePreparing
                     : mediaFiles.length >= VALIDATION.MEDIA_MAX_FILES
-                      ? 'Maximum 4 attachments reached'
-                      : 'Drag & drop photos or videos here, or browse files'}
+                      ? t.dropzoneMaxReached
+                      : t.dropzonePrompt}
                 </p>
                 <p className="dropzone-sub">
-                  JPG, PNG, WebP, GIF photos (auto-optimized) &middot; MP4,
-                  WebM, MOV videos &middot; Max{' '}
-                  {formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES)} total per
-                  post
+                  {t.dropzoneSub(formatFileSize(VALIDATION.MEDIA_MAX_TOTAL_BYTES))}
                 </p>
                 <button
                   type="button"
@@ -513,7 +507,7 @@ export function SubmitComplaintPage({
                   }
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  Choose Photos or Videos
+                  {t.chooseMediaBtn}
                 </button>
               </div>
 
@@ -551,7 +545,7 @@ export function SubmitComplaintPage({
                             file.kind === 'video' ? 'pill-video' : 'pill-photo'
                           }`}
                         >
-                          {file.kind === 'video' ? 'Video' : 'Photo'}
+                          {file.kind === 'video' ? t.videoBadge : t.photoBadge}
                         </span>
                         <span
                           className="media-preview-name"
@@ -585,14 +579,14 @@ export function SubmitComplaintPage({
                   checked={isAnonymous}
                   onChange={(e) => setIsAnonymous(e.target.checked)}
                 />
-                <span>Post anonymously on the public board</span>
+                <span>{t.anonymousCheckbox}</span>
               </label>
 
               {!isAnonymous && (
                 <div className="field-group">
                   <div className="field-label-row">
                     <label htmlFor="complaint-author" className="field-label">
-                      Public display name
+                      {t.displayNameLabel}
                     </label>
                     <span className="field-counter">
                       {authorName.length}/{VALIDATION.AUTHOR_MAX}
@@ -603,7 +597,7 @@ export function SubmitComplaintPage({
                     name="authorName"
                     type="text"
                     className="text-input"
-                    placeholder="Name or initials shown next to your complaint"
+                    placeholder={t.displayNamePlaceholder}
                     value={authorName}
                     onChange={(e) => setAuthorName(e.target.value)}
                     maxLength={VALIDATION.AUTHOR_MAX}
@@ -617,8 +611,8 @@ export function SubmitComplaintPage({
                 <div className="upload-progress-label">
                   <span>
                     {uploadPercent < 95
-                      ? 'Uploading complaint & media...'
-                      : 'Validating and publishing...'}
+                      ? t.uploadingMedia
+                      : t.validatingPublishing}
                   </span>
                   <span>{uploadPercent}%</span>
                 </div>
@@ -633,14 +627,13 @@ export function SubmitComplaintPage({
 
             <div className="form-actions">
               <p className="submit-note">
-                Submitting as{' '}
+                {t.submittingAsPrefix}
                 <strong>
                   {isAnonymous
-                    ? 'Anonymous'
-                    : authorName.trim() || 'Community Member'}
+                    ? t.anonymousLabel
+                    : authorName.trim() || t.communityMemberLabel}
                 </strong>
-                . No login required &mdash; you&rsquo;ll get a deletion code
-                after posting.
+                {t.submittingAsSuffix}
               </p>
               <button
                 id="submit-complaint-btn"
@@ -648,7 +641,7 @@ export function SubmitComplaintPage({
                 className="btn btn-primary"
                 disabled={submitting || processingMedia}
               >
-                {submitting ? 'Publishing...' : 'Submit Complaint'}
+                {submitting ? t.publishingBtn : t.submitBtn}
               </button>
             </div>
           </form>
@@ -656,21 +649,13 @@ export function SubmitComplaintPage({
 
         <aside className="side-column" aria-label="Posting guidelines">
           <div className="side-note-card">
-            <h2>How it works</h2>
+            <h2>{t.howItWorksTitle}</h2>
             <ul className="guideline-list">
-              <li>
-                <strong>Zero sign-in:</strong> Publish immediately with no
-                Google account or password needed.
-              </li>
-              <li>
-                <strong>Private by design:</strong> No account IDs are exposed
-                on public posts, so anonymous entries cannot be linked together.
-              </li>
-              <li>
-                <strong>Delete anytime:</strong> Delete right away from this
-                browser, or save your one-time deletion code to remove a post
-                from any device.
-              </li>
+              {t.howItWorksItems.map((item, idx) => (
+                <li key={idx}>
+                  <strong>{item.strong}</strong> {item.text}
+                </li>
+              ))}
             </ul>
             <a
               href="/complaints"
@@ -681,18 +666,16 @@ export function SubmitComplaintPage({
                 onNavigateBoard();
               }}
             >
-              Browse all {totalComplaints}{' '}
-              {totalComplaints === 1 ? 'complaint' : 'complaints'} &rarr;
+              {t.browseAll(totalComplaints)}
             </a>
           </div>
 
           <div className="side-disclaimer-card">
-            <h3>Independent Platform</h3>
+            <h3>{t.sideDisclaimerTitle}</h3>
             <p>
-              VoiceBox is{' '}
-              <strong>not sponsored by or affiliated with SABESP</strong> or any
-              government agency. For active emergencies, please also report
-              directly to official utility channels.
+              {t.sideDisclaimerPrefix}
+              <strong>{t.sideDisclaimerStrong}</strong>
+              {t.sideDisclaimerSuffix}
             </p>
             <a
               href="/about"
@@ -703,7 +686,7 @@ export function SubmitComplaintPage({
                 onNavigateAbout();
               }}
             >
-              Read our mission &rarr;
+              {t.readMissionLink}
             </a>
           </div>
         </aside>

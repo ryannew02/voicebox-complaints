@@ -2,31 +2,31 @@
   "entities": {
     "Complaint": {
       "title": "Complaint",
-      "description": "A public complaint document with multiselect categories, optional details, and media metadata. Stripped of ownerId so anonymous posts cannot be correlated.",
+      "description": "A public OndaClara water complaint document with water-only multiselect categories, optional details, and media metadata. Stripped of ownerId so anonymous posts cannot be correlated.",
       "type": "object",
       "properties": {
         "categories": {
           "type": "array",
-          "description": "One or more selected utility/service issue categories.",
+          "description": "One or more selected water-related issue categories.",
           "minItems": 1,
           "maxItems": 8,
           "items": {
             "type": "string",
             "enum": [
               "Water Outage",
-              "Leaks & Pipe Damage",
+              "Low Water Pressure",
+              "Water Leaks & Burst Pipes",
               "Water Quality",
-              "Sewage & Sanitation",
-              "Billing & Metering",
-              "Customer Service",
-              "Street & Sidewalk Repair",
-              "Other"
+              "Sewage & Wastewater",
+              "Water Billing & Metering",
+              "Water Customer Service",
+              "Other Water Issue"
             ]
           }
         },
         "details": {
           "type": "string",
-          "description": "Optional additional details describing the issue, location, or timeline.",
+          "description": "Optional additional details describing the water issue, location, or timeline.",
           "maxLength": 2000
         },
         "media": {
@@ -84,7 +84,7 @@
     },
     "MediaChunk": {
       "title": "MediaChunk",
-      "description": "Base64-encoded chunk belonging to a photo or video attachment of a complaint (written server-side only).",
+      "description": "Base64-encoded chunk belonging to a photo or video attachment of a water complaint (written server-side only).",
       "type": "object",
       "properties": {
         "complaintId": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -110,7 +110,7 @@
   "firestore": {
     "/complaints/{complaintId}": {
       "schema": "Complaint",
-      "description": "Publicly readable collection of complaints (read-only for clients; all creates/deletes handled by server.js via Admin SDK)."
+      "description": "Publicly readable collection of water complaints (read-only for clients; all creates/deletes handled by server.js via Admin SDK)."
     },
     "/complaints/{complaintId}/mediaChunks/{chunkId}": {
       "schema": "MediaChunk",

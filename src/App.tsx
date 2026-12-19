@@ -5,15 +5,26 @@ import {
   subscribeToComplaints,
 } from './complaintsService';
 import { AboutPage } from './components/AboutPage';
+import { CommunityReportPage } from './components/CommunityReportPage';
 import { ComplaintsBoardPage } from './components/ComplaintsBoardPage';
 import { SubmitComplaintPage } from './components/SubmitComplaintPage';
 import { auth } from './firebase';
-import { type Complaint } from './types';
+import {
+  BRAND_NAME,
+  detectInitialLanguage,
+  TRANSLATIONS,
+} from './i18n/translations';
+import {
+  SUPPORTED_LANGUAGES,
+  type Complaint,
+  type SupportedLanguage,
+} from './types';
 
-type PageRoute = 'submit' | 'board' | 'about';
+type PageRoute = 'submit' | 'board' | 'report' | 'about';
 
 function getRouteFromPath(pathname: string): PageRoute {
   if (pathname.startsWith('/complaints')) return 'board';
+  if (pathname.startsWith('/report')) return 'report';
   if (pathname.startsWith('/about')) return 'about';
   return 'submit';
 }
@@ -22,6 +33,8 @@ function getPathForRoute(route: PageRoute): string {
   switch (route) {
     case 'board':
       return '/complaints';
+    case 'report':
+      return '/report';
     case 'about':
       return '/about';
     default:
@@ -33,6 +46,9 @@ export function App() {
   const [route, setRoute] = useState<PageRoute>(() =>
     getRouteFromPath(window.location.pathname)
   );
+  const [language, setLanguage] = useState<SupportedLanguage>(() =>
+    detectInitialLanguage()
+  );
   const [ownedComplaintIds, setOwnedComplaintIds] = useState<Set<string>>(
     () => new Set()
   );
@@ -40,6 +56,17 @@ export function App() {
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [complaintsLoading, setComplaintsLoading] = useState(true);
   const [complaintsError, setComplaintsError] = useState<string | null>(null);
+
+  const t = TRANSLATIONS[language];
+
+  const handleLanguageChange = useCallback((nextLang: SupportedLanguage) => {
+    setLanguage(nextLang);
+    try {
+      window.localStorage.setItem('ondaclara_lang', nextLang);
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, []);
 
   const navigate = useCallback((nextRoute: PageRoute) => {
     const targetPath = getPathForRoute(nextRoute);
@@ -59,34 +86,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (route === 'board') {
-      document.title = 'VoiceBox — Public Complaints';
-    } else if (route === 'about') {
-      document.title = 'VoiceBox — About Us';
-    } else {
-      document.title = 'VoiceBox — Submit a Complaint';
-    }
-
-    const metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc) {
-      if (route === 'board') {
-        metaDesc.setAttribute(
-          'content',
-          'Browse public utility and water complaints with photos and videos shared by the community on VoiceBox.'
-        );
-      } else if (route === 'about') {
-        metaDesc.setAttribute(
-          'content',
-          'Learn about VoiceBox — our mission, the problem we solve, and our independence from SABESP and government agencies.'
-        );
-      } else {
-        metaDesc.setAttribute(
-          'content',
-          'Report water and utility issues instantly without logging in — multiselect categories, details, and photo or video evidence on VoiceBox.'
-        );
-      }
-    }
-  }, [route]);
+    document.documentElement.lang =
+      language === 'pt' ? 'pt-BR' : language === 'es' ? 'es' : 'en';
+    document.title = t.pageTitles[route];
+  }, [route, language, t]);
 
   // Silently restore same-browser ownership if this browser already has an anonymous session
   useEffect(() => {
@@ -142,7 +145,7 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <header className="site-header">
+      <header className="site-header no-print">
         <div className="header-inner">
           <a
             href="/"
@@ -154,11 +157,23 @@ export function App() {
             }}
           >
             <span className="brand-mark" aria-hidden="true">
-              V
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M2 12c2.5-3 5.5-3 8 0s5.5 3 8 0 4-3 4-3" />
+                <path d="M2 17c2.5-3 5.5-3 8 0s5.5 3 8 0 4-3 4-3" />
+              </svg>
             </span>
             <span className="brand-text">
-              <span className="brand-name">VoiceBox</span>
-              <span className="brand-sub">Community Ledger</span>
+              <span className="brand-name">{BRAND_NAME}</span>
+              <span className="brand-sub">{t.brandSub}</span>
             </span>
           </a>
 
@@ -173,7 +188,7 @@ export function App() {
                 navigate('submit');
               }}
             >
-              Submit Complaint
+              {t.nav.submit}
             </a>
             <a
               href="/complaints"
@@ -185,13 +200,25 @@ export function App() {
                 navigate('board');
               }}
             >
-              <span>Public Complaints</span>
+              <span>{t.nav.board}</span>
               <span
                 className="nav-count"
                 aria-label={`${complaints.length} complaints`}
               >
                 {complaints.length}
               </span>
+            </a>
+            <a
+              href="/report"
+              id="nav-report-link"
+              className={`nav-link ${route === 'report' ? 'active' : ''}`}
+              aria-current={route === 'report' ? 'page' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('report');
+              }}
+            >
+              {t.nav.report}
             </a>
             <a
               href="/about"
@@ -203,14 +230,31 @@ export function App() {
                 navigate('about');
               }}
             >
-              About Us
+              {t.nav.about}
             </a>
           </nav>
 
-          <div className="header-badge-wrap">
-            <span className="no-login-pill" title="Post immediately with zero sign-in">
-              No login required
-            </span>
+          <div className="header-right-tools">
+            <div
+              className="lang-switcher"
+              role="group"
+              aria-label={t.nav.languageLabel}
+            >
+              {SUPPORTED_LANGUAGES.map((item) => (
+                <button
+                  key={item.code}
+                  id={`lang-btn-${item.code}`}
+                  type="button"
+                  className={`lang-btn ${language === item.code ? 'active' : ''}`}
+                  aria-pressed={language === item.code}
+                  title={item.label}
+                  onClick={() => handleLanguageChange(item.code)}
+                >
+                  {item.shortLabel}
+                </button>
+              ))}
+            </div>
+            <span className="no-login-pill">{t.nav.noLogin}</span>
           </div>
         </div>
 
@@ -220,14 +264,10 @@ export function App() {
           aria-label="Independence disclaimer"
         >
           <div className="disclaimer-strip-inner">
-            <span className="disclaimer-pill">Independent</span>
+            <span className="disclaimer-pill">{t.disclaimer.badge}</span>
             <span>
-              VoiceBox is a community-run platform and is{' '}
-              <strong>
-                not affiliated with or sponsored by SABESP or any government
-                agency
-              </strong>
-              .
+              {t.disclaimer.stripPrefix}
+              <strong>{t.disclaimer.stripStrong}</strong>.
             </span>
           </div>
         </div>
@@ -236,6 +276,7 @@ export function App() {
       <main className="main-content">
         {route === 'submit' ? (
           <SubmitComplaintPage
+            language={language}
             totalComplaints={complaints.length}
             onComplaintCreated={handleComplaintCreated}
             onNavigateBoard={() => navigate('board')}
@@ -243,33 +284,38 @@ export function App() {
           />
         ) : route === 'board' ? (
           <ComplaintsBoardPage
+            language={language}
             complaints={complaints}
             loading={complaintsLoading}
             loadError={complaintsError}
             ownedComplaintIds={ownedComplaintIds}
             onComplaintDeleted={handleComplaintDeleted}
             onNavigateSubmit={() => navigate('submit')}
+            onNavigateReport={() => navigate('report')}
+          />
+        ) : route === 'report' ? (
+          <CommunityReportPage
+            language={language}
+            totalComplaints={complaints.length}
+            onNavigateSubmit={() => navigate('submit')}
           />
         ) : (
           <AboutPage
+            language={language}
             totalComplaints={complaints.length}
             onNavigateSubmit={() => navigate('submit')}
             onNavigateBoard={() => navigate('board')}
+            onNavigateReport={() => navigate('report')}
           />
         )}
       </main>
 
-      <footer className="site-footer">
+      <footer className="site-footer no-print">
         <div className="footer-inner">
           <p className="footer-brand">
-            <strong>VoiceBox</strong> &mdash; Clear visibility for everyday
-            utility issues, powered by residents.
+            <strong>{t.disclaimer.footerBrand}</strong>
           </p>
-          <p className="footer-disclaimer">
-            Disclaimer: VoiceBox is an independent community initiative and is
-            not affiliated with, endorsed by, or sponsored by SABESP or any
-            municipal, state, or federal government agency.
-          </p>
+          <p className="footer-disclaimer">{t.disclaimer.footerText}</p>
         </div>
       </footer>
     </div>
