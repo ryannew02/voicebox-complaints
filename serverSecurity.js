@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 export const ALLOWED_CATEGORIES = new Set([
   'Water Outage',
   'Low Water Pressure',
@@ -128,6 +130,39 @@ export function validateDeleteCodeInput(raw) {
     return null;
   }
   return normalized;
+}
+
+/**
+ * Resolves an optional developer override delete code hash strictly from runtime
+ * environment variables (e.g., Cloud Secret Manager or local .env). Never uses a
+ * hardcoded fallback; returns null (disabled) unless explicitly configured.
+ */
+export function resolveDevOverrideCodeHash(env = process.env) {
+  const rawHash =
+    typeof env?.DEV_OVERRIDE_DELETE_CODE_HASH === 'string'
+      ? env.DEV_OVERRIDE_DELETE_CODE_HASH.trim().toLowerCase()
+      : '';
+  if (/^[a-f0-9]{64}$/.test(rawHash)) {
+    return rawHash;
+  }
+
+  const rawCode =
+    typeof env?.DEV_OVERRIDE_DELETE_CODE === 'string'
+      ? env.DEV_OVERRIDE_DELETE_CODE.trim()
+      : '';
+  if (!rawCode) {
+    return null;
+  }
+
+  const normalized = validateDeleteCodeInput(rawCode);
+  if (!normalized || normalized.length < 12) {
+    console.warn(
+      'Ignoring DEV_OVERRIDE_DELETE_CODE: must contain at least 12 alphanumeric characters.'
+    );
+    return null;
+  }
+
+  return crypto.createHash('sha256').update(normalized).digest('hex');
 }
 
 export function sanitizeFileName(name) {

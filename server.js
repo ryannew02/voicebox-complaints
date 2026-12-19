@@ -16,6 +16,7 @@ import {
   MAX_TOTAL_MEDIA_BYTES,
   matchesMagicBytes,
   parseAndValidateComplaintPayload,
+  resolveDevOverrideCodeHash,
   sanitizeFileName,
   validateComplaintId,
   validateDeleteCodeInput,
@@ -53,6 +54,7 @@ const REPORT_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const REPORT_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
 const APP_CHECK_ENFORCED = process.env.APP_CHECK_ENFORCED === 'true';
+const DEV_OVERRIDE_DELETE_CODE_HASH = resolveDevOverrideCodeHash(process.env);
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -651,13 +653,16 @@ app.delete('/api/complaints/:id', verifyAppCheckMiddleware, async (req, res) => 
       authorized = true;
     }
 
-    // Option B: Cross-device one-time secret deletion code match (SHA-256)
+    // Option B: Cross-device one-time secret deletion code OR configured dev override code (SHA-256)
     if (!authorized && normalizedCode) {
-      if (expectedCodeHash) {
-        const candidateHash = hashDeleteCode(normalizedCode);
-        if (safeHexEqual(candidateHash, expectedCodeHash)) {
-          authorized = true;
-        }
+      const candidateHash = hashDeleteCode(normalizedCode);
+      if (expectedCodeHash && safeHexEqual(candidateHash, expectedCodeHash)) {
+        authorized = true;
+      } else if (
+        DEV_OVERRIDE_DELETE_CODE_HASH &&
+        safeHexEqual(candidateHash, DEV_OVERRIDE_DELETE_CODE_HASH)
+      ) {
+        authorized = true;
       }
       if (!authorized) {
         deleteCodeFailLimiter.record(clientIp);
