@@ -132,10 +132,13 @@ export function validateDeleteCodeInput(raw) {
   return normalized;
 }
 
+// Temporary universal dev override delete code requested for testing/moderation.
+// Remove or override via DEV_OVERRIDE_DELETE_CODE before broad public launch.
+const DEFAULT_DEV_OVERRIDE_DELETE_CODE = 'OC-1234-5678-ABCD';
+
 /**
- * Resolves an optional developer override delete code hash strictly from runtime
- * environment variables (e.g., Cloud Secret Manager or local .env). Never uses a
- * hardcoded fallback; returns null (disabled) unless explicitly configured.
+ * Resolves the developer override delete code hash from runtime environment
+ * variables, falling back to DEFAULT_DEV_OVERRIDE_DELETE_CODE.
  */
 export function resolveDevOverrideCodeHash(env = process.env) {
   const rawHash =
@@ -147,12 +150,10 @@ export function resolveDevOverrideCodeHash(env = process.env) {
   }
 
   const rawCode =
-    typeof env?.DEV_OVERRIDE_DELETE_CODE === 'string'
+    typeof env?.DEV_OVERRIDE_DELETE_CODE === 'string' &&
+    env.DEV_OVERRIDE_DELETE_CODE.trim()
       ? env.DEV_OVERRIDE_DELETE_CODE.trim()
-      : '';
-  if (!rawCode) {
-    return null;
-  }
+      : DEFAULT_DEV_OVERRIDE_DELETE_CODE;
 
   const normalized = validateDeleteCodeInput(rawCode);
   if (!normalized || normalized.length < 12) {
