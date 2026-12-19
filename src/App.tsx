@@ -278,10 +278,8 @@ export function App() {
         {route === 'submit' ? (
           <SubmitComplaintPage
             language={language}
-            totalComplaints={complaints.length}
             onComplaintCreated={handleComplaintCreated}
             onNavigateBoard={() => navigate('board')}
-            onNavigateAbout={() => navigate('about')}
           />
         ) : route === 'board' ? (
           <ComplaintsBoardPage

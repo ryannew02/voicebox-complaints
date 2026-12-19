@@ -21,18 +21,14 @@ import { VoiceComplaintRecorder } from './VoiceComplaintRecorder';
 
 interface SubmitComplaintPageProps {
   language: SupportedLanguage;
-  totalComplaints: number;
   onComplaintCreated: (complaintId: string) => void;
   onNavigateBoard: () => void;
-  onNavigateAbout: () => void;
 }
 
 export function SubmitComplaintPage({
   language,
-  totalComplaints,
   onComplaintCreated,
   onNavigateBoard,
-  onNavigateAbout,
 }: SubmitComplaintPageProps) {
   const t = TRANSLATIONS[language].submit;
   const catStrings = TRANSLATIONS[language].categories;
@@ -253,14 +249,13 @@ export function SubmitComplaintPage({
   }
 
   return (
-    <section aria-labelledby="submit-heading">
-      <div className="page-header">
-        <span className="page-kicker">{t.kicker}</span>
+    <section className="submit-section" aria-labelledby="submit-heading">
+      <div className="page-header submit-page-header">
         <h1 id="submit-heading">{t.heading}</h1>
         <p className="page-lead">{t.lead}</p>
       </div>
 
-      <div className="submit-layout">
+      <div className="submit-single-column">
         <div className="surface-card">
           <form
             id="complaint-form"
@@ -371,7 +366,7 @@ export function SubmitComplaintPage({
               </div>
 
               <div
-                className="category-multiselect-grid"
+                className="category-pill-grid"
                 role="group"
                 aria-labelledby="categories-group-label"
               >
@@ -380,35 +375,25 @@ export function SubmitComplaintPage({
                   const slug = cat.value
                     .toLowerCase()
                     .replace(/[^a-z0-9]+/g, '-');
-                  const localized = catStrings[cat.value];
+                  const label = catStrings[cat.value];
                   return (
                     <button
                       key={cat.value}
                       id={`cat-option-${slug}`}
                       type="button"
-                      className={`category-option-card tone-${cat.tone} ${
+                      className={`category-pill-btn tone-${cat.tone} ${
                         isSelected ? 'selected' : ''
                       }`}
                       aria-pressed={isSelected}
                       onClick={() => toggleCategory(cat.value)}
                     >
-                      <span className="category-option-top">
-                        <span className="category-dot" aria-hidden="true" />
-                        <span className="category-option-name">
-                          {localized.label}
+                      <span className="category-dot" aria-hidden="true" />
+                      <span className="category-pill-name">{label}</span>
+                      {isSelected && (
+                        <span className="category-pill-check" aria-hidden="true">
+                          ✓
                         </span>
-                        <span
-                          className={`category-check ${
-                            isSelected ? 'checked' : ''
-                          }`}
-                          aria-hidden="true"
-                        >
-                          {isSelected ? '✓' : '+'}
-                        </span>
-                      </span>
-                      <span className="category-option-desc">
-                        {localized.description}
-                      </span>
+                      )}
                     </button>
                   );
                 })}
@@ -657,50 +642,6 @@ export function SubmitComplaintPage({
             </div>
           </form>
         </div>
-
-        <aside className="side-column" aria-label="Posting guidelines">
-          <div className="side-note-card">
-            <h2>{t.howItWorksTitle}</h2>
-            <ul className="guideline-list">
-              {t.howItWorksItems.map((item, idx) => (
-                <li key={idx}>
-                  <strong>{item.strong}</strong> {item.text}
-                </li>
-              ))}
-            </ul>
-            <a
-              href="/complaints"
-              id="aside-browse-complaints-link"
-              className="side-board-link"
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigateBoard();
-              }}
-            >
-              {t.browseAll(totalComplaints)}
-            </a>
-          </div>
-
-          <div className="side-disclaimer-card">
-            <h3>{t.sideDisclaimerTitle}</h3>
-            <p>
-              {t.sideDisclaimerPrefix}
-              <strong>{t.sideDisclaimerStrong}</strong>
-              {t.sideDisclaimerSuffix}
-            </p>
-            <a
-              href="/about"
-              id="aside-about-link"
-              className="side-board-link"
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigateAbout();
-              }}
-            >
-              {t.readMissionLink}
-            </a>
-          </div>
-        </aside>
       </div>
     </section>
   );
