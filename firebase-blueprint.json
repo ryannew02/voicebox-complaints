@@ -2,25 +2,60 @@
   "entities": {
     "Complaint": {
       "title": "Complaint",
-      "description": "A user-submitted text complaint displayed publicly on the complaints board.",
+      "description": "A user-submitted public complaint with multiselect categories, optional additional details, and optional photo/video media metadata.",
       "type": "object",
       "properties": {
-        "title": {
-          "type": "string",
-          "description": "Short summary headline of the complaint.",
-          "minLength": 3,
-          "maxLength": 120
+        "categories": {
+          "type": "array",
+          "description": "One or more selected utility/service issue categories.",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "enum": [
+              "Water Outage",
+              "Leaks & Pipe Damage",
+              "Water Quality",
+              "Sewage & Sanitation",
+              "Billing & Metering",
+              "Customer Service",
+              "Street & Sidewalk Repair",
+              "Other"
+            ]
+          }
         },
-        "body": {
+        "details": {
           "type": "string",
-          "description": "Full text description of the complaint.",
-          "minLength": 10,
+          "description": "Optional additional details describing the issue, location, or timeline.",
           "maxLength": 2000
         },
-        "category": {
-          "type": "string",
-          "description": "Topic category for filtering complaints.",
-          "enum": ["General", "Service", "Product", "Facilities", "Billing", "Other"]
+        "media": {
+          "type": "array",
+          "description": "Metadata for up to 4 attached photos or videos stored in the mediaChunks subcollection.",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "kind": { "type": "string", "enum": ["image", "video"] },
+              "mimeType": {
+                "type": "string",
+                "enum": [
+                  "image/jpeg",
+                  "image/png",
+                  "image/webp",
+                  "image/gif",
+                  "video/mp4",
+                  "video/webm",
+                  "video/quicktime"
+                ]
+              },
+              "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 8388608 },
+              "chunkCount": { "type": "integer", "minimum": 1, "maximum": 25 }
+            },
+            "required": ["id", "kind", "mimeType", "fileName", "sizeBytes", "chunkCount"]
+          }
         },
         "authorName": {
           "type": "string",
@@ -45,20 +80,38 @@
         }
       },
       "required": [
-        "title",
-        "body",
-        "category",
+        "categories",
+        "details",
+        "media",
         "authorName",
         "isAnonymous",
         "ownerId",
         "createdAt"
       ]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Base64-encoded chunk belonging to a photo or video attachment of a complaint.",
+      "type": "object",
+      "properties": {
+        "complaintId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mediaId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "chunkIndex": { "type": "integer", "minimum": 0, "maximum": 24 },
+        "data": { "type": "string", "minLength": 1, "maxLength": 600000 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["complaintId", "mediaId", "chunkIndex", "data", "ownerId", "createdAt"]
     }
   },
   "firestore": {
     "/complaints/{complaintId}": {
       "schema": "Complaint",
       "description": "Publicly readable collection of submitted complaints; authenticated users may create their own and delete only their own entries."
+    },
+    "/complaints/{complaintId}/mediaChunks/{chunkId}": {
+      "schema": "MediaChunk",
+      "description": "Publicly readable media chunks for complaint attachments; only the parent complaint owner may create or delete chunks."
     }
   }
 }

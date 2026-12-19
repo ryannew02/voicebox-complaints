@@ -2,10 +2,12 @@ import { useMemo, useState } from 'react';
 import { type User } from 'firebase/auth';
 import { deleteComplaint } from '../complaintsService';
 import {
-  COMPLAINT_CATEGORIES,
+  CATEGORY_METADATA,
+  getCategoryTone,
   type Complaint,
   type ComplaintCategory,
 } from '../types';
+import { ComplaintMediaGallery } from './ComplaintMediaGallery';
 
 interface ComplaintsBoardPageProps {
   complaints: Complaint[];
@@ -36,26 +38,39 @@ export function ComplaintsBoardPage({
   onNavigateSubmit,
 }: ComplaintsBoardPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<
-    ComplaintCategory | 'All'
-  >('All');
+  const [selectedCategories, setSelectedCategories] = useState<
+    ComplaintCategory[]
+  >([]);
+  const [mediaOnly, setMediaOnly] = useState(false);
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  function toggleFilterCategory(cat: ComplaintCategory) {
+    setSelectedCategories((prev) =>
+      prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
+    );
+  }
+
   const filteredComplaints = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const matched = complaints.filter((item) => {
-      if (selectedCategory !== 'All' && item.category !== selectedCategory) {
+      if (selectedCategories.length > 0) {
+        const hasMatch = item.categories.some((c) =>
+          (selectedCategories as readonly string[]).includes(c)
+        );
+        if (!hasMatch) return false;
+      }
+      if (mediaOnly && item.media.length === 0) {
         return false;
       }
       if (!q) return true;
       return (
-        item.title.toLowerCase().includes(q) ||
-        item.body.toLowerCase().includes(q) ||
+        item.details.toLowerCase().includes(q) ||
+        (item.legacyTitle?.toLowerCase().includes(q) ?? false) ||
         item.authorName.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
+        item.categories.some((c) => c.toLowerCase().includes(q))
       );
     });
 
@@ -63,7 +78,16 @@ export function ComplaintsBoardPage({
       return [...matched].reverse();
     }
     return matched;
-  }, [complaints, searchQuery, selectedCategory, sortOrder]);
+  }, [complaints, searchQuery, selectedCategories, mediaOnly, sortOrder]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) || selectedCategories.length > 0 || mediaOnly;
+
+  function resetAllFilters() {
+    setSearchQuery('');
+    setSelectedCategories([]);
+    setMediaOnly(false);
+  }
 
   async function handleConfirmDelete(id: string) {
     setActionError(null);
@@ -86,17 +110,18 @@ export function ComplaintsBoardPage({
     <section aria-labelledby="board-heading">
       <div className="page-header-row">
         <div className="page-header">
+          <span className="page-kicker">Open Public Feed</span>
           <h1 id="board-heading">Public complaints</h1>
           <p className="page-lead">
-            Every complaint submitted by users is collected here in chronological
-            order.
+            Browse community-submitted utility reports, filter across multiple
+            categories, and inspect attached photos or videos.
           </p>
         </div>
 
         <a
           href="/"
           id="board-write-complaint-btn"
-          className="btn btn-primary"
+          className="btn btn-coral"
           onClick={(e) => {
             e.preventDefault();
             onNavigateSubmit();
@@ -106,19 +131,33 @@ export function ComplaintsBoardPage({
         </a>
       </div>
 
-      <div className="board-controls" role="region" aria-label="Filter complaints">
+      <div
+        className="board-controls"
+        role="region"
+        aria-label="Filter complaints"
+      >
         <div className="controls-top-row">
           <div className="search-wrap">
             <input
               id="complaints-search"
               type="search"
               className="text-input"
-              placeholder="Search complaints by keyword, topic, or author..."
+              placeholder="Search by keyword, category, neighborhood, or author..."
               aria-label="Search complaints"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
+
+          <button
+            type="button"
+            id="filter-media-only-btn"
+            className={`filter-chip media-toggle-chip ${mediaOnly ? 'active' : ''}`}
+            aria-pressed={mediaOnly}
+            onClick={() => setMediaOnly((prev) => !prev)}
+          >
+            With photos/videos
+          </button>
 
           <div className="sort-wrap">
             <select
@@ -134,45 +173,70 @@ export function ComplaintsBoardPage({
           </div>
         </div>
 
-        <div className="category-filters" role="group" aria-label="Filter by category">
+        <div
+          className="category-filters"
+          role="group"
+          aria-label="Filter by categories (multiselect)"
+        >
           <button
             type="button"
             id="filter-cat-all"
-            className={`filter-chip ${selectedCategory === 'All' ? 'active' : ''}`}
-            onClick={() => setSelectedCategory('All')}
+            className={`filter-chip ${selectedCategories.length === 0 ? 'active' : ''}`}
+            aria-pressed={selectedCategories.length === 0}
+            onClick={() => setSelectedCategories([])}
           >
-            All
+            All Categories
           </button>
-          {COMPLAINT_CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              id={`filter-cat-${cat.toLowerCase()}`}
-              className={`filter-chip ${selectedCategory === cat ? 'active' : ''}`}
-              onClick={() => setSelectedCategory(cat)}
-            >
-              {cat}
-            </button>
-          ))}
+          {CATEGORY_METADATA.map((cat) => {
+            const isSelected = selectedCategories.includes(cat.value);
+            const slug = cat.value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            return (
+              <button
+                key={cat.value}
+                type="button"
+                id={`filter-cat-${slug}`}
+                className={`filter-chip tone-${cat.tone} ${
+                  isSelected ? 'active' : ''
+                }`}
+                aria-pressed={isSelected}
+                onClick={() => toggleFilterCategory(cat.value)}
+              >
+                <span className="chip-dot" aria-hidden="true" />
+                <span>{cat.value}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {loadError && (
-        <div className="alert alert-error" role="alert" style={{ marginBottom: '1rem' }}>
+        <div
+          className="alert alert-error"
+          role="alert"
+          style={{ marginBottom: '1rem' }}
+        >
           <span className="alert-title">Could not load complaints</span>
           <span>{loadError}</span>
         </div>
       )}
 
       {actionError && (
-        <div className="alert alert-error" role="alert" style={{ marginBottom: '1rem' }}>
+        <div
+          className="alert alert-error"
+          role="alert"
+          style={{ marginBottom: '1rem' }}
+        >
           <span className="alert-title">Action failed</span>
           <span>{actionError}</span>
         </div>
       )}
 
       {loading ? (
-        <div className="complaints-list" aria-busy="true" aria-label="Loading complaints">
+        <div
+          className="complaints-list"
+          aria-busy="true"
+          aria-label="Loading complaints"
+        >
           <div className="skeleton-card" />
           <div className="skeleton-card" />
           <div className="skeleton-card" />
@@ -181,8 +245,8 @@ export function ComplaintsBoardPage({
         <div className="empty-state">
           <h2>No complaints yet</h2>
           <p>
-            Be the first to share an issue. Submitted complaints will appear here
-            for everyone to view.
+            Be the first to document an issue. Submitted reports with categories
+            and photos or videos will appear here for the community.
           </p>
           <button
             type="button"
@@ -197,17 +261,14 @@ export function ComplaintsBoardPage({
         <div className="empty-state">
           <h2>No matching complaints</h2>
           <p>
-            No entries matched your current search or category filter. Try
-            clearing the filters to view all {complaints.length} complaints.
+            No entries matched your selected categories or search filter. Reset
+            filters to browse all {complaints.length} complaints.
           </p>
           <button
             type="button"
             id="clear-filters-btn"
             className="btn btn-secondary"
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedCategory('All');
-            }}
+            onClick={resetAllFilters}
           >
             Reset Filters
           </button>
@@ -218,15 +279,14 @@ export function ComplaintsBoardPage({
             <span>
               Showing {filteredComplaints.length} of {complaints.length}{' '}
               {complaints.length === 1 ? 'complaint' : 'complaints'}
+              {selectedCategories.length > 0 &&
+                ` · ${selectedCategories.length} categor${selectedCategories.length === 1 ? 'y' : 'ies'} selected`}
             </span>
-            {(searchQuery || selectedCategory !== 'All') && (
+            {hasActiveFilters && (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedCategory('All');
-                }}
+                onClick={resetAllFilters}
               >
                 Clear filters
               </button>
@@ -238,15 +298,30 @@ export function ComplaintsBoardPage({
               const isOwner = Boolean(user && user.uid === complaint.ownerId);
               const isConfirming = confirmDeleteId === complaint.id;
               const isDeleting = deletingId === complaint.id;
+              const primaryTone = getCategoryTone(
+                complaint.categories[0] ?? 'Other'
+              );
 
               return (
                 <article
                   key={complaint.id}
-                  className="complaint-card"
-                  aria-labelledby={`complaint-title-${complaint.id}`}
+                  className={`complaint-card accent-bar-${primaryTone}`}
                 >
                   <div className="complaint-top">
-                    <span className="category-tag">{complaint.category}</span>
+                    <div
+                      className="category-tags-wrap"
+                      aria-label="Complaint categories"
+                    >
+                      {complaint.categories.map((cat) => (
+                        <span
+                          key={cat}
+                          className={`category-tag tone-${getCategoryTone(cat)}`}
+                        >
+                          <span className="chip-dot" aria-hidden="true" />
+                          {cat}
+                        </span>
+                      ))}
+                    </div>
                     <time
                       className="complaint-date"
                       dateTime={complaint.createdAt?.toISOString()}
@@ -255,22 +330,42 @@ export function ComplaintsBoardPage({
                     </time>
                   </div>
 
-                  <h2
-                    id={`complaint-title-${complaint.id}`}
-                    className="complaint-title"
-                  >
-                    {complaint.title}
-                  </h2>
+                  {complaint.legacyTitle && (
+                    <h2 className="complaint-title">{complaint.legacyTitle}</h2>
+                  )}
 
-                  <p className="complaint-body">{complaint.body}</p>
+                  {complaint.details ? (
+                    <p className="complaint-body">{complaint.details}</p>
+                  ) : (
+                    <p className="complaint-body complaint-body-empty">
+                      No additional written details provided.
+                    </p>
+                  )}
+
+                  {complaint.media.length > 0 && (
+                    <ComplaintMediaGallery
+                      complaintId={complaint.id}
+                      media={complaint.media}
+                    />
+                  )}
 
                   <div className="complaint-footer">
-                    <span>
-                      Posted by{' '}
-                      <span className="complaint-author">
-                        {complaint.authorName}
+                    <div className="complaint-footer-meta">
+                      <span>
+                        Posted by{' '}
+                        <span className="complaint-author">
+                          {complaint.authorName}
+                        </span>
                       </span>
-                    </span>
+                      {complaint.media.length > 0 && (
+                        <span className="media-count-pill">
+                          {complaint.media.length}{' '}
+                          {complaint.media.length === 1
+                            ? 'attachment'
+                            : 'attachments'}
+                        </span>
+                      )}
+                    </div>
 
                     {isOwner && (
                       <div className="delete-confirm-group">
