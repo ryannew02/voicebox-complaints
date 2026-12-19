@@ -12,6 +12,7 @@ import {
   db,
   getAnonymousIdToken,
   getAppCheckToken,
+  getOptionalAnonymousIdToken,
   handleFirestoreError,
   OperationType,
 } from './firebase';
@@ -209,7 +210,7 @@ export async function createComplaint(
   }
 
   const [idToken, appCheckToken] = await Promise.all([
-    getAnonymousIdToken(),
+    getOptionalAnonymousIdToken(),
     getAppCheckToken(),
   ]);
 
@@ -235,7 +236,9 @@ export async function createComplaint(
   return new Promise<CreateComplaintResult>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/complaints');
-    xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    if (idToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    }
     if (appCheckToken) {
       xhr.setRequestHeader('X-Firebase-AppCheck', appCheckToken);
     }

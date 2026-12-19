@@ -128,6 +128,7 @@ export function App() {
   }, []);
 
   const handleComplaintCreated = useCallback((complaintId: string) => {
+    if (!auth.currentUser) return;
     setOwnedComplaintIds((prev) => {
       const next = new Set(prev);
       next.add(complaintId);

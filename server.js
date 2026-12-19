@@ -420,9 +420,10 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
       });
     }
 
-    // 3. Verify silent Firebase Anonymous Auth ID token
+    // 3. Verify silent Firebase Anonymous Auth ID token if provided (reject forged tokens)
+    const hasAuthHeader = Boolean(req.header('Authorization'));
     const uid = await verifyOptionalBearerUid(req);
-    if (!uid) {
+    if (hasAuthHeader && !uid) {
       return res.status(401).json({
         error:
           'Could not verify your anonymous session. Please refresh the page and try again.',
@@ -527,7 +528,7 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
         createdAt: timestamp,
       });
       initBatch.set(ownerRef, {
-        ownerId: uid,
+        ownerId: uid || null,
         deleteCodeHash,
         createdAt: timestamp,
       });

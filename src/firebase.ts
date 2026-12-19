@@ -91,6 +91,22 @@ export async function getAnonymousIdToken(): Promise<string> {
   return user.getIdToken();
 }
 
+/**
+ * Attempts to obtain a silent Firebase Anonymous Auth ID token.
+ * If the Anonymous provider is not yet enabled in Firebase Console, returns null
+ * so zero-login posting still succeeds via server-side rate limiting and one-time
+ * deletion codes instead of blocking the resident.
+ */
+export async function getOptionalAnonymousIdToken(): Promise<string | null> {
+  try {
+    const user = await ensureAnonymousSession();
+    return await user.getIdToken();
+  } catch (err) {
+    console.warn('Silent Anonymous Auth unavailable, proceeding with code-only ownership:', err);
+    return null;
+  }
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
