@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyARx6YWTxcXkovSvuRbCJWuW5aFeT-4GWQ",
+  "appId": "1:820955134541:web:b2d7fa85efde7505ccba04",
+  "authDomain": "superb-defender-5skhn.firebaseapp.com",
+  "messagingSenderId": "820955134541",
+  "projectId": "superb-defender-5skhn",
+  "projectNumber": "820955134541",
+  "storageBucket": "superb-defender-5skhn.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "complaint-board-db"
+}

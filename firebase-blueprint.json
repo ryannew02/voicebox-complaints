@@ -1,0 +1,64 @@
+{
+  "entities": {
+    "Complaint": {
+      "title": "Complaint",
+      "description": "A user-submitted text complaint displayed publicly on the complaints board.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short summary headline of the complaint.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "description": "Full text description of the complaint.",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "category": {
+          "type": "string",
+          "description": "Topic category for filtering complaints.",
+          "enum": ["General", "Service", "Product", "Facilities", "Billing", "Other"]
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Publicly visible display label (chosen name or Anonymous; never an email).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "isAnonymous": {
+          "type": "boolean",
+          "description": "Whether the submitter chose to post anonymously."
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated author UID for ownership verification and deletion.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the complaint was submitted."
+        }
+      },
+      "required": [
+        "title",
+        "body",
+        "category",
+        "authorName",
+        "isAnonymous",
+        "ownerId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/complaints/{complaintId}": {
+      "schema": "Complaint",
+      "description": "Publicly readable collection of submitted complaints; authenticated users may create their own and delete only their own entries."
+    }
+  }
+}
