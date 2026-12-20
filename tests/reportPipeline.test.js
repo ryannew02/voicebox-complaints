@@ -154,7 +154,7 @@ function createInMemoryFirestore() {
   };
 }
 
-describe('Strict 4-category definition consistency', () => {
+describe('1. Strict 4-category definition consistency', () => {
   it('defines the exact 4 supported complaint categories across backend and frontend', () => {
     assert.deepEqual(ALLOWED_CATEGORY_LIST, [
       'Water Outage',
@@ -177,36 +177,190 @@ describe('Strict 4-category definition consistency', () => {
   });
 });
 
-describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSynthesizer', () => {
-  it('accepts valid payloads for all 4 categories and rejects out-of-scope categories', () => {
+describe('2. Detailed unit tests: allowlist-first scope validation across all 4 categories', () => {
+  it('accepts valid water reports across all 4 categories (EN, PT, ES, multi-select, pictogram-only, duration-only)', () => {
     const validCases = [
+      // Water Outage (EN / PT / ES)
       {
         categories: ['Water Outage'],
         details: 'No running water on Rua das Flores since 6am.',
       },
       {
+        categories: ['Water Outage'],
+        details: 'Water has been shut off for 2 days in our building.',
+      },
+      {
+        categories: ['Water Outage'],
+        details: 'Dry taps in the kitchen and bathroom.',
+      },
+      {
+        categories: ['Water Outage'],
+        details: 'Child missed school because we had no water at home to bathe.',
+      },
+      {
+        categories: ['Water Outage'],
+        details: 'Sem água desde ontem na Vila Mariana.',
+      },
+      {
+        categories: ['Water Outage'],
+        details: 'No hay agua en el barrio desde la mañana.',
+      },
+      {
+        categories: ['Water Outage'],
+        details: 'Since yesterday', // pure duration-only note
+      },
+      {
+        categories: ['Water Outage'],
+        details: '3 days',
+      },
+      {
+        categories: ['Water Outage'],
+        details: 'Desde ontem',
+      },
+      // Low Water Pressure (EN / PT / ES)
+      {
         categories: ['Low Water Pressure'],
         details: 'Water is barely trickling from the kitchen tap.',
       },
+      {
+        categories: ['Low Water Pressure'],
+        details: 'Very low pressure all evening in the shower.',
+      },
+      {
+        categories: ['Low Water Pressure'],
+        details: 'Pressão da água muito fraca na torneira.',
+      },
+      {
+        categories: ['Low Water Pressure'],
+        details: 'Caixa d’água não enche há dois dias.',
+      },
+      {
+        categories: ['Low Water Pressure'],
+        details: 'La presión del agua está muy baja hoy.',
+      },
+      {
+        categories: ['Low Water Pressure'],
+        details: 'Sale poca agua del grifo.',
+      },
+      // Water Quality (EN / PT / ES)
       {
         categories: ['Water Quality'],
         details: 'Water came out brown and smells strongly of chlorine.',
       },
       {
+        categories: ['Water Quality'],
+        details: 'The tap water is rusty with visible sediment.',
+      },
+      {
+        categories: ['Water Quality'],
+        details: 'Água marrom com cheiro forte e barro.',
+      },
+      {
+        categories: ['Water Quality'],
+        details: 'A água está turva na torneira da pia.',
+      },
+      {
+        categories: ['Water Quality'],
+        details: 'El agua sale sucia y con mal sabor.',
+      },
+      // Other Water Issue (EN / PT / ES)
+      {
         categories: ['Other Water Issue'],
         details: 'Air keeps sputtering out of our water pipes every morning.',
       },
       {
+        categories: ['Other Water Issue'],
+        details: 'Intermittent water supply on our street every afternoon.',
+      },
+      {
+        categories: ['Other Water Issue'],
+        details: 'Rodízio de água irregular no bairro sem aviso da SABESP.',
+      },
+      {
+        categories: ['Other Water Issue'],
+        details: 'El tanque de agua de la comunidad tiene problemas de suministro.',
+      },
+      // Multi-select & pictogram-only (empty details) across all 4 categories
+      { categories: ['Water Outage'], details: '' },
+      { categories: ['Low Water Pressure'], details: '' },
+      { categories: ['Water Quality'], details: '' },
+      { categories: ['Other Water Issue'], details: '' },
+      {
         categories: ['Water Outage', 'Water Quality'],
-        details: '', // pictogram-only submission without text details
+        details: 'Water came back muddy brown after a 24-hour outage.',
       },
     ];
 
     for (const payload of validCases) {
       const res = parseAndValidateComplaintPayload(payload);
-      assert.equal(res.ok, true, `Expected valid payload to pass: ${JSON.stringify(payload)}`);
+      assert.equal(
+        res.ok,
+        true,
+        `Expected valid water report to be accepted: ${JSON.stringify(payload)} -> got ${JSON.stringify(res)}`
+      );
     }
+  });
 
+  it('discards arbitrary unrelated text under ANY of the 4 categories (including "child missed school")', () => {
+    const unrelatedCases = [
+      // Exact bug from user screenshot!
+      { categories: ['Water Outage'], details: 'child missed school' },
+      { categories: ['Water Outage'], details: 'child missed school today' },
+      { categories: ['Low Water Pressure'], details: 'child missed school' },
+      { categories: ['Water Quality'], details: 'child missed school' },
+      { categories: ['Other Water Issue'], details: 'child missed school' },
+      // Everyday unrelated sentences / gibberish / test spam
+      { categories: ['Water Outage'], details: 'my car broke down on the highway' },
+      { categories: ['Water Outage'], details: 'late for work today' },
+      { categories: ['Water Outage'], details: 'hello world' },
+      { categories: ['Water Outage'], details: 'test 123' },
+      { categories: ['Water Outage'], details: 'asdfghjkl' },
+      { categories: ['Low Water Pressure'], details: 'my dog ate my homework' },
+      { categories: ['Low Water Pressure'], details: 'lost my keys at the store' },
+      { categories: ['Water Quality'], details: 'pizza delivery was cold' },
+      { categories: ['Water Quality'], details: 'the restaurant food tastes bad' },
+      { categories: ['Water Quality'], details: 'my bicycle has rust on the chain' },
+      { categories: ['Water Quality'], details: 'air quality is bad today' },
+      { categories: ['Other Water Issue'], details: 'best chocolate cake recipe' },
+      { categories: ['Other Water Issue'], details: 'the park bench is broken' },
+      { categories: ['Other Water Issue'], details: 'meu filho perdeu a escola hoje' },
+      { categories: ['Water Outage'], details: 'mi hijo faltó a la escuela' },
+      // Tricky false-positive traps for "pressure" and "outage"
+      { categories: ['Low Water Pressure'], details: 'my tire pressure is low' },
+      { categories: ['Low Water Pressure'], details: 'my blood pressure dropped today' },
+      { categories: ['Low Water Pressure'], details: 'low air pressure storm coming' },
+      { categories: ['Low Water Pressure'], details: 'minha pressão arterial caiu' },
+      { categories: ['Water Outage'], details: 'power outage on our street' },
+      { categories: ['Water Outage'], details: 'electricity outage and dark streetlights' },
+      { categories: ['Water Outage'], details: 'internet outage since noon' },
+      // Non-water municipal issues & removed categories
+      { categories: ['Other Water Issue'], details: 'Huge pothole on the sidewalk near the bus stop.' },
+      { categories: ['Water Outage'], details: 'Our electricity and Wi-Fi have been down since noon.' },
+      { categories: ['Other Water Issue'], details: 'Garbage truck missed trash pickup on our block again.' },
+      { categories: ['Other Water Issue'], details: 'My neighbor is playing loud music at midnight.' },
+      { categories: ['Other Water Issue'], details: 'My water bill was overcharged this month, invoice error.' },
+      { categories: ['Other Water Issue'], details: 'Conta de água veio muito cara este mês.' },
+      { categories: ['Other Water Issue'], details: 'Sewage overflowing from the manhole on the street.' },
+      { categories: ['Other Water Issue'], details: 'Customer service put me on hold for an hour.' },
+      // Pure duration note under Other Water Issue without any water mention is rejected
+      { categories: ['Other Water Issue'], details: 'Since yesterday' },
+    ];
+
+    for (const payload of unrelatedCases) {
+      const res = parseAndValidateComplaintPayload(payload);
+      assert.equal(
+        res.ok,
+        false,
+        `Expected out-of-scope report to be DISCARDED: ${JSON.stringify(payload)}`
+      );
+      assert.equal(res.status, 422);
+      assert.equal(res.discarded, true);
+      assert.equal(res.code, 'OUT_OF_SCOPE_REPORT');
+      assert.match(res.error, /OndaClara is only for water-related issues/i);
+    }
+  });
+
+  it('discards invalid, removed, or empty category arrays', () => {
     const invalidCategoryCases = [
       { categories: ['Sidewalk Repair'], details: 'Cracked pavement' },
       { categories: ['Electricity'], details: 'Power is out' },
@@ -214,7 +368,9 @@ describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSy
       { categories: ['Sewage & Wastewater'], details: 'Manhole overflowing' },
       { categories: ['Water Leaks & Burst Pipes'], details: 'Pipe leak' },
       { categories: ['Water Customer Service'], details: 'Wait time' },
+      { categories: ['Water Outage', 'Sidewalk Repair'], details: 'No water' },
       { categories: [], details: 'No water' },
+      { categories: null, details: 'No water' },
     ];
 
     for (const payload of invalidCategoryCases) {
@@ -225,42 +381,6 @@ describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSy
       assert.equal(res.code, 'OUT_OF_SCOPE_REPORT');
       assert.deepEqual(res.allowedCategories, ALLOWED_CATEGORY_LIST);
       assert.match(res.error, /OndaClara is only for water-related issues/i);
-    }
-  });
-
-  it('discards out-of-scope details even when a valid category is selected', () => {
-    const offTopicCases = [
-      {
-        categories: ['Other Water Issue'],
-        details: 'Huge pothole on the sidewalk near the bus stop.',
-      },
-      {
-        categories: ['Water Outage'],
-        details: 'Our electricity and Wi-Fi have been down since noon.',
-      },
-      {
-        categories: ['Other Water Issue'],
-        details: 'Garbage truck missed trash pickup on our block again.',
-      },
-      {
-        categories: ['Other Water Issue'],
-        details: 'My neighbor is playing loud music at midnight.',
-      },
-      {
-        categories: ['Other Water Issue'],
-        details: 'My water bill was overcharged this month, invoice error.',
-      },
-      {
-        categories: ['Other Water Issue'],
-        details: 'Best chocolate cake recipe for a birthday party.',
-      },
-    ];
-
-    for (const payload of offTopicCases) {
-      const res = validateSubmissionScope(payload);
-      assert.equal(res.ok, false, `Expected off-topic report to be discarded: ${payload.details}`);
-      assert.equal(res.discarded, true);
-      assert.equal(res.status, 422);
     }
   });
 
@@ -301,6 +421,9 @@ describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSy
     }
 
     const outOfScopeVoiceCases = [
+      { transcript: 'My child missed school this morning.', language: 'en' },
+      { transcript: 'My tire pressure is low and my car needs gas.', language: 'en' },
+      { transcript: 'The air quality is terrible today.', language: 'en' },
       {
         transcript: 'There is a giant pothole on the sidewalk and the streetlight is out.',
         language: 'en',
@@ -317,10 +440,7 @@ describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSy
         transcript: 'My water bill invoice is too high and customer service put me on hold.',
         language: 'en',
       },
-      {
-        transcript: 'Testing one two three hello world.',
-        language: 'en',
-      },
+      { transcript: 'Testing one two three hello world.', language: 'en' },
     ];
 
     for (const item of outOfScopeVoiceCases) {
@@ -339,7 +459,7 @@ describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSy
     }
   });
 
-  it('discards out-of-scope records during community report processing', async () => {
+  it('discards out-of-scope records (including "child missed school") during community report processing', async () => {
     const mixed = [
       {
         id: 'ok-1',
@@ -390,6 +510,13 @@ describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSy
         createdAt: new Date(),
         media: [],
       },
+      {
+        id: 'bad-4',
+        categories: ['Water Outage'],
+        details: 'child missed school',
+        createdAt: new Date(),
+        media: [],
+      },
     ];
 
     const filtered = filterInScopeComplaints(mixed);
@@ -409,7 +536,7 @@ describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSy
   });
 });
 
-describe('HTTP integration tests: end-to-end submission, voice decoding, and report processing', () => {
+describe('3. HTTP integration tests: end-to-end submission, voice decoding, and report processing', () => {
   let db;
   let server;
   let baseUrl;
@@ -493,7 +620,11 @@ describe('HTTP integration tests: end-to-end submission, voice decoding, and rep
       });
       const body = await res.json();
 
-      assert.equal(res.status, 201, `Expected 201 for ${JSON.stringify(sub)}, got ${res.status}: ${JSON.stringify(body)}`);
+      assert.equal(
+        res.status,
+        201,
+        `Expected 201 for ${JSON.stringify(sub)}, got ${res.status}: ${JSON.stringify(body)}`
+      );
       assert.ok(body.id);
       assert.ok(body.deleteCode);
     }
@@ -506,10 +637,30 @@ describe('HTTP integration tests: end-to-end submission, voice decoding, and rep
     }
   });
 
-  it('discards out-of-scope reports on POST /api/complaints and NEVER persists them to the database', async () => {
+  it('discards out-of-scope reports (including "child missed school") on POST /api/complaints and NEVER persists them to the database', async () => {
     db.reset();
 
     const rejectedSubmissions = [
+      {
+        categories: ['Water Outage'],
+        details: 'child missed school',
+        language: 'en',
+      },
+      {
+        categories: ['Water Outage'],
+        details: 'child missed school today',
+        language: 'en',
+      },
+      {
+        categories: ['Low Water Pressure'],
+        details: 'my tire pressure is low',
+        language: 'en',
+      },
+      {
+        categories: ['Water Quality'],
+        details: 'air quality is bad today',
+        language: 'en',
+      },
       {
         categories: ['Sidewalk Repair'],
         details: 'Broken sidewalk near school.',
@@ -555,7 +706,11 @@ describe('HTTP integration tests: end-to-end submission, voice decoding, and rep
       });
       const body = await res.json();
 
-      assert.equal(res.status, 422, `Expected 422 for out-of-scope report: ${JSON.stringify(sub)}`);
+      assert.equal(
+        res.status,
+        422,
+        `Expected 422 for out-of-scope report: ${JSON.stringify(sub)}`
+      );
       assert.equal(body.discarded, true);
       assert.equal(body.code, 'OUT_OF_SCOPE_REPORT');
       assert.deepEqual(body.allowedCategories, ALLOWED_CATEGORY_LIST);
@@ -591,7 +746,7 @@ describe('HTTP integration tests: end-to-end submission, voice decoding, and rep
         Authorization: 'Bearer valid-google-token',
       },
       body: JSON.stringify({
-        transcript: 'There is a pothole in the road and garbage was not collected.',
+        transcript: 'My child missed school today.',
         language: 'en',
       }),
     });
@@ -603,7 +758,7 @@ describe('HTTP integration tests: end-to-end submission, voice decoding, and rep
     assert.match(badBody.error, /OndaClara is only for water-related issues/i);
   });
 
-  it('excludes any legacy out-of-scope DB documents during POST /api/reports/summary processing', async () => {
+  it('excludes legacy/out-of-scope DB documents (including "child missed school") during POST /api/reports/summary processing', async () => {
     db.reset();
     db.seedComplaint('valid-1', {
       categories: ['Water Outage'],
@@ -620,6 +775,12 @@ describe('HTTP integration tests: end-to-end submission, voice decoding, and rep
     db.seedComplaint('legacy-bad', {
       categories: ['Sewage & Wastewater'],
       details: 'Sewer manhole overflow.',
+      media: [],
+      createdAt: new Date(),
+    });
+    db.seedComplaint('off-topic-bad', {
+      categories: ['Water Outage'],
+      details: 'child missed school',
       media: [],
       createdAt: new Date(),
     });
