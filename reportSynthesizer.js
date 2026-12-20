@@ -1,3 +1,7 @@
+import {
+  ALLOWED_CATEGORIES,
+  filterInScopeComplaints,
+} from './categoryClassifier.js';
 import { sanitizePlainText } from './serverSecurity.js';
 
 const BRAND_MOTTO = 'Sua voz, Sua comunidade.';
@@ -29,12 +33,6 @@ const WATER_SAFETY_WARNINGS = {
   es: 'Advertencia de Seguridad del Agua: Los reportes comunitarios no son pruebas de laboratorio. Cualquier reporte de agua limpia o clara — o la ausencia de quejas de calidad — NO indica que el agua sea segura para beber.',
 };
 
-function normalizeCategory(raw) {
-  const s = String(raw || '').trim();
-  if (s in CATEGORY_LABELS.en) return s;
-  return 'Other Water Issue';
-}
-
 function localizeCategory(cat, lang) {
   return CATEGORY_LABELS[lang]?.[cat] || CATEGORY_LABELS.en[cat] || cat;
 }
@@ -57,10 +55,11 @@ function computeStats(complaints, language) {
   let maxDate = null;
 
   for (const item of complaints) {
-    const cats =
-      Array.isArray(item.categories) && item.categories.length > 0
-        ? item.categories.map(normalizeCategory)
-        : ['Other Water Issue'];
+    const cats = Array.isArray(item.categories)
+      ? item.categories.filter(
+          (c) => typeof c === 'string' && ALLOWED_CATEGORIES.has(c)
+        )
+      : [];
     const uniqueCats = Array.from(new Set(cats));
     for (const c of uniqueCats) {
       counts.set(c, (counts.get(c) || 0) + 1);
@@ -152,8 +151,9 @@ function buildDeterministicReport(complaints, stats, language) {
     });
     if (!clean) continue;
     const snippet = clean.length > 220 ? `${clean.slice(0, 217)}...` : clean;
-    const catLabels = (item.categories || ['Other Water Issue'])
-      .map((c) => localizeCategory(normalizeCategory(c), language))
+    const catLabels = (item.categories || [])
+      .filter((c) => ALLOWED_CATEGORIES.has(c))
+      .map((c) => localizeCategory(c, language))
       .join(' + ');
     const mediaTag =
       Array.isArray(item.media) && item.media.length > 0
@@ -358,7 +358,7 @@ async function tryUserGeminiSynthesis(
 
   const safeRecords = complaints.slice(0, 60).map((item, idx) => ({
     reportNumber: idx + 1,
-    categories: (item.categories || []).map(normalizeCategory),
+    categories: (item.categories || []).filter((c) => ALLOWED_CATEGORIES.has(c)),
     details: sanitizePlainText(item.details || '', {
       maxLength: 350,
       preserveNewlines: false,
@@ -573,10 +573,15 @@ export async function generateCommunityReport({
   userGeminiKey = null,
 }) {
   const generatedAt = new Date().toISOString();
-  const stats = computeStats(complaints, language);
-  const fallbackReport = buildDeterministicReport(complaints, stats, language);
+  const inScopeComplaints = filterInScopeComplaints(complaints);
+  const stats = computeStats(inScopeComplaints, language);
+  const fallbackReport = buildDeterministicReport(
+    inScopeComplaints,
+    stats,
+    language
+  );
   const synth = await tryUserGeminiSynthesis(
-    complaints,
+    inScopeComplaints,
     stats,
     language,
     userGeminiKey,

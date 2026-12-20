@@ -29,17 +29,6 @@ import { decodeVoiceComplaint } from './voiceDecoder.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const firebaseConfig = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8')
-);
-
-const adminApp = initializeApp({
-  projectId: firebaseConfig.projectId,
-});
-const adminAuth = getAuth(adminApp);
-const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
-const adminAppCheck = getAppCheck(adminApp);
-
 const COMPLAINTS_COLLECTION = 'complaints';
 const MEDIA_CHUNKS_SUBCOLLECTION = 'mediaChunks';
 const OWNERS_COLLECTION = 'complaintOwners';
@@ -55,9 +44,6 @@ const DELETE_CODE_FAIL_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const REPORT_RATE_LIMIT_MAX = 15;
 const REPORT_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const REPORT_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
-
-const APP_CHECK_ENFORCED = process.env.APP_CHECK_ENFORCED === 'true';
-const DEV_OVERRIDE_DELETE_CODE_HASH = resolveDevOverrideCodeHash(process.env);
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -156,115 +142,124 @@ function createSlidingWindowLimiter(maxRequests, windowMs) {
   };
 }
 
-const createPostLimiter = createSlidingWindowLimiter(
-  CREATE_RATE_LIMIT_MAX,
-  CREATE_RATE_LIMIT_WINDOW_MS
-);
-const deleteCodeFailLimiter = createSlidingWindowLimiter(
-  DELETE_CODE_FAIL_MAX,
-  DELETE_CODE_FAIL_WINDOW_MS
-);
-const reportLimiter = createSlidingWindowLimiter(
-  REPORT_RATE_LIMIT_MAX,
-  REPORT_RATE_LIMIT_WINDOW_MS
-);
-const voiceDecodeLimiter = createSlidingWindowLimiter(25, 60 * 60 * 1000);
-const reportCache = new Map();
-
 function getClientIp(req) {
   // Rely on Express trust proxy = 1 (Cloud Run appends the real client IP on the right),
   // preventing spoofed leftmost X-Forwarded-For bypasses.
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
-async function verifyAppCheckMiddleware(req, res, next) {
-  const token = req.header('X-Firebase-AppCheck');
-  if (!token) {
-    if (APP_CHECK_ENFORCED) {
+export function createApp({
+  adminDb,
+  adminAuth,
+  adminAppCheck,
+  appCheckEnforced = process.env.APP_CHECK_ENFORCED === 'true',
+  devOverrideCodeHash = resolveDevOverrideCodeHash(process.env),
+  createRateLimitMax = CREATE_RATE_LIMIT_MAX,
+  distDir = path.join(__dirname, 'dist'),
+} = {}) {
+  const APP_CHECK_ENFORCED = Boolean(appCheckEnforced);
+  const DEV_OVERRIDE_DELETE_CODE_HASH = devOverrideCodeHash;
+
+  const createPostLimiter = createSlidingWindowLimiter(
+    createRateLimitMax,
+    CREATE_RATE_LIMIT_WINDOW_MS
+  );
+  const deleteCodeFailLimiter = createSlidingWindowLimiter(
+    DELETE_CODE_FAIL_MAX,
+    DELETE_CODE_FAIL_WINDOW_MS
+  );
+  const reportLimiter = createSlidingWindowLimiter(
+    REPORT_RATE_LIMIT_MAX,
+    REPORT_RATE_LIMIT_WINDOW_MS
+  );
+  const voiceDecodeLimiter = createSlidingWindowLimiter(25, 60 * 60 * 1000);
+  const reportCache = new Map();
+
+  async function verifyAppCheckMiddleware(req, res, next) {
+    const token = req.header('X-Firebase-AppCheck');
+    if (!token) {
+      if (APP_CHECK_ENFORCED) {
+        return res.status(401).json({
+          error: 'App verification failed. Please refresh the page and try again.',
+        });
+      }
+      return next();
+    }
+
+    try {
+      await adminAppCheck.verifyToken(token);
+      return next();
+    } catch (err) {
+      console.warn('App Check verification rejected request:', err?.message || err);
       return res.status(401).json({
         error: 'App verification failed. Please refresh the page and try again.',
       });
     }
-    return next();
   }
 
-  try {
-    await adminAppCheck.verifyToken(token);
-    return next();
-  } catch (err) {
-    console.warn('App Check verification rejected request:', err?.message || err);
-    return res.status(401).json({
-      error: 'App verification failed. Please refresh the page and try again.',
-    });
+  async function verifyOptionalBearerUid(req) {
+    const authHeader = req.header('Authorization') || '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return null;
+    }
+    const idToken = authHeader.slice(7).trim();
+    if (!idToken) return null;
+    try {
+      const decoded = await adminAuth.verifyIdToken(idToken);
+      return decoded.uid || null;
+    } catch {
+      return null;
+    }
   }
-}
 
-async function verifyOptionalBearerUid(req) {
-  const authHeader = req.header('Authorization') || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    return null;
-  }
-  const idToken = authHeader.slice(7).trim();
-  if (!idToken) return null;
-  try {
-    const decoded = await adminAuth.verifyIdToken(idToken);
-    return decoded.uid || null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Verifies that the caller is signed in with a non-anonymous Firebase Auth
- * account (Google Sign-In). Required for Voice Decoding and Community Reports.
- */
-async function requireSignedInUserMiddleware(req, res, next) {
-  const authHeader = req.header('Authorization') || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({
-      error: 'Please sign in with Google to use this feature.',
-    });
-  }
-  const idToken = authHeader.slice(7).trim();
-  if (!idToken) {
-    return res.status(401).json({
-      error: 'Please sign in with Google to use this feature.',
-    });
-  }
-  try {
-    const decoded = await adminAuth.verifyIdToken(idToken);
-    const provider = decoded.firebase?.sign_in_provider;
-    if (!decoded.uid || provider === 'anonymous') {
+  /**
+   * Verifies that the caller is signed in with a non-anonymous Firebase Auth
+   * account (Google Sign-In). Required for Voice Decoding and Community Reports.
+   */
+  async function requireSignedInUserMiddleware(req, res, next) {
+    const authHeader = req.header('Authorization') || '';
+    if (!authHeader.startsWith('Bearer ')) {
       return res.status(401).json({
-        error: 'Please sign in with Google to unlock voice recording and community reports.',
+        error: 'Please sign in with Google to use this feature.',
       });
     }
-    req.signedInUid = decoded.uid;
-    return next();
-  } catch {
-    return res.status(401).json({
-      error: 'Your sign-in session expired. Please sign in with Google again.',
-    });
+    const idToken = authHeader.slice(7).trim();
+    if (!idToken) {
+      return res.status(401).json({
+        error: 'Please sign in with Google to use this feature.',
+      });
+    }
+    try {
+      const decoded = await adminAuth.verifyIdToken(idToken);
+      const provider = decoded.firebase?.sign_in_provider;
+      if (!decoded.uid || provider === 'anonymous') {
+        return res.status(401).json({
+          error: 'Please sign in with Google to unlock voice recording and community reports.',
+        });
+      }
+      req.signedInUid = decoded.uid;
+      return next();
+    } catch {
+      return res.status(401).json({
+        error: 'Your sign-in session expired. Please sign in with Google again.',
+      });
+    }
   }
-}
 
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    files: MAX_MEDIA_FILES,
-    fileSize: MAX_TOTAL_MEDIA_BYTES,
-    fields: 20,
-    fieldSize: 32 * 1024,
-  },
-});
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      files: MAX_MEDIA_FILES,
+      fileSize: MAX_TOTAL_MEDIA_BYTES,
+      fields: 20,
+      fieldSize: 32 * 1024,
+    },
+  });
 
-const app = express();
-const port = Number(process.env.PORT) || 8080;
-const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
-const distDir = path.join(__dirname, 'dist');
+  const app = express();
 
-app.disable('x-powered-by');
-app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
 
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -349,7 +344,7 @@ app.post(
     if (userGeminiKey === false) {
       voiceDecodeLimiter.release(clientIp, limitRes.token);
       return res.status(400).json({
-        error: 'Invalid Gemini API key format. Please check your personal key.',
+        error: 'Invalid account token format.',
       });
     }
 
@@ -368,6 +363,15 @@ app.post(
         userGeminiKey,
       });
       if (!result.ok) {
+        if (result.discarded) {
+          voiceDecodeLimiter.release(clientIp, limitRes.token);
+          return res.status(result.status).json({
+            discarded: true,
+            code: result.code,
+            allowedCategories: result.allowedCategories,
+            error: result.error,
+          });
+        }
         return res.status(result.status).json({ error: result.error });
       }
       return res.status(200).json(result.data);
@@ -382,7 +386,7 @@ app.post(
 );
 
 // Generate a community water report for SABESP / government officials.
-// Locked behind Google Sign-In; any Gemini API call strictly uses the user's own API key.
+// Locked behind Google Sign-In; any AI request strictly uses the user's own session token.
 app.post(
   '/api/reports/summary',
   verifyAppCheckMiddleware,
@@ -397,7 +401,7 @@ app.post(
     const userGeminiKey = validateUserGeminiKey(rawUserKey);
     if (userGeminiKey === false) {
       return res.status(400).json({
-        error: 'Invalid Gemini API key format. Please check your personal key.',
+        error: 'Invalid account token format.',
       });
     }
 
@@ -434,6 +438,8 @@ app.post(
         let createdAt = null;
         if (data.createdAt instanceof Timestamp) {
           createdAt = data.createdAt.toDate();
+        } else if (data.createdAt instanceof Date) {
+          createdAt = data.createdAt;
         } else if (
           data.createdAt &&
           typeof data.createdAt.seconds === 'number'
@@ -446,7 +452,7 @@ app.post(
             ? data.categories
             : typeof data.category === 'string'
               ? [data.category]
-              : ['Other Water Issue'],
+              : [],
           details:
             typeof data.details === 'string'
               ? data.details
@@ -461,7 +467,7 @@ app.post(
       const latestId = complaints[0]?.id || 'empty';
       const cacheKey = `${language}:${timeframe}:${complaints.length}:${latestId}`;
 
-      // Only serve shared cache when no personal Gemini API key is supplied
+      // Only serve shared cache when no personal session token is supplied
       if (!userGeminiKey) {
         const cached = reportCache.get(cacheKey);
         if (cached && cached.expiresAt > Date.now()) {
@@ -555,9 +561,17 @@ app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
       });
     }
 
-    // 4. Strictly parse & validate text fields against allowlists & exploit patterns
+    // 4. Strictly parse & validate text fields against the 4 allowed categories, scope rules, & exploit patterns
     const validated = parseAndValidateComplaintPayload(req.body);
     if (!validated.ok) {
+      if (validated.discarded) {
+        return res.status(validated.status).json({
+          discarded: true,
+          code: validated.code,
+          allowedCategories: validated.allowedCategories,
+          error: validated.error,
+        });
+      }
       return res.status(validated.status).json({ error: validated.error });
     }
     const { categories, details, isAnonymous, authorName } = validated.data;
@@ -845,10 +859,34 @@ app.get(
   }
 );
 
-app.use((_req, res) => {
-  res.sendFile(path.join(distDir, 'index.html'));
-});
+  app.use((_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
 
-app.listen(port, host, () => {
-  console.log(`OndaClara server listening on http://localhost:${port}`);
-});
+  return app;
+}
+
+const isMainModule =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isMainModule) {
+  const firebaseConfig = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8')
+  );
+
+  const adminApp = initializeApp({
+    projectId: firebaseConfig.projectId,
+  });
+  const adminAuth = getAuth(adminApp);
+  const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
+  const adminAppCheck = getAppCheck(adminApp);
+
+  const app = createApp({ adminDb, adminAuth, adminAppCheck });
+  const port = Number(process.env.PORT) || 8080;
+  const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+
+  app.listen(port, host, () => {
+    console.log(`OndaClara server listening on http://localhost:${port}`);
+  });
+}

@@ -36,16 +36,28 @@ import { base64ChunksToBlobUrl, formatFileSize } from './utils/mediaUpload';
 const COMPLAINTS_COLLECTION = 'complaints';
 const MEDIA_CHUNKS_SUBCOLLECTION = 'mediaChunks';
 
+export class DiscardedReportError extends Error {
+  readonly discarded = true;
+  readonly code: string;
+  readonly allowedCategories: readonly string[];
+
+  constructor(
+    message: string,
+    code = 'OUT_OF_SCOPE_REPORT',
+    allowedCategories: readonly string[] = COMPLAINT_CATEGORIES
+  ) {
+    super(message);
+    this.name = 'DiscardedReportError';
+    this.code = code;
+    this.allowedCategories = allowedCategories;
+  }
+}
+
 function isValidCategory(value: unknown): value is ComplaintCategory {
   return (
     typeof value === 'string' &&
     (COMPLAINT_CATEGORIES as readonly string[]).includes(value)
   );
-}
-
-function normalizeReadCategory(raw: string): ComplaintCategory {
-  if (isValidCategory(raw)) return raw;
-  return 'Other Water Issue';
 }
 
 function parseMediaMeta(raw: unknown): ComplaintMediaMeta[] {
@@ -90,7 +102,8 @@ export function subscribeToComplaints(
   return onSnapshot(
     complaintsQuery,
     (snapshot) => {
-      const items: Complaint[] = snapshot.docs.map((docSnap) => {
+      const items: Complaint[] = [];
+      for (const docSnap of snapshot.docs) {
         const data = docSnap.data();
         const rawCreatedAt = data.createdAt;
         let createdAt: Date | null = null;
@@ -115,14 +128,14 @@ export function subscribeToComplaints(
         } else if (typeof data.category === 'string' && data.category.trim()) {
           rawCategories = [data.category.trim()];
         }
+
+        // Discard any out-of-scope record that does not match one of our 4 categories
         const categories = Array.from(
-          new Set(
-            (rawCategories.length > 0
-              ? rawCategories
-              : ['Other Water Issue']
-            ).map(normalizeReadCategory)
-          )
+          new Set(rawCategories.map((c) => c.trim()).filter(isValidCategory))
         );
+        if (categories.length === 0) {
+          continue;
+        }
 
         const details =
           typeof data.details === 'string'
@@ -136,7 +149,7 @@ export function subscribeToComplaints(
             ? data.title.trim()
             : undefined;
 
-        return {
+        items.push({
           id: docSnap.id,
           categories,
           details,
@@ -148,8 +161,8 @@ export function subscribeToComplaints(
               : 'Anonymous',
           isAnonymous: Boolean(data.isAnonymous),
           createdAt,
-        };
-      });
+        });
+      }
       onData(items);
     },
     (err) => {
@@ -175,9 +188,12 @@ export async function createComplaint(
   );
   if (
     uniqueCategories.length < VALIDATION.CATEGORIES_MIN ||
-    uniqueCategories.length > VALIDATION.CATEGORIES_MAX
+    uniqueCategories.length > VALIDATION.CATEGORIES_MAX ||
+    uniqueCategories.length !== new Set(input.categories).size
   ) {
-    throw new Error('Please select at least one water category for your complaint.');
+    throw new DiscardedReportError(
+      `This report was automatically discarded because it does not match one of the 4 supported categories (${COMPLAINT_CATEGORIES.join(', ')}).`
+    );
   }
 
   const details = input.details.trim();
@@ -216,6 +232,9 @@ export async function createComplaint(
       : input.authorName.trim().slice(0, VALIDATION.AUTHOR_MAX)
   );
   formData.append('website', input.honeypot);
+  if (input.language) {
+    formData.append('language', input.language);
+  }
 
   for (const media of input.media) {
     const file = new File([media.blob], media.fileName, {
@@ -266,6 +285,24 @@ export async function createComplaint(
         typeof parsed.error === 'string'
           ? parsed.error
           : `Could not publish complaint (HTTP ${xhr.status}).`;
+
+      if (parsed.discarded === true) {
+        reject(
+          new DiscardedReportError(
+            serverErr,
+            typeof parsed.code === 'string'
+              ? parsed.code
+              : 'OUT_OF_SCOPE_REPORT',
+            Array.isArray(parsed.allowedCategories)
+              ? parsed.allowedCategories.filter(
+                  (c): c is string => typeof c === 'string'
+                )
+              : COMPLAINT_CATEGORIES
+          )
+        );
+        return;
+      }
+
       reject(new Error(serverErr));
     };
 
@@ -350,13 +387,27 @@ export async function decodeVoiceTranscript(
 
   const data = (await res.json().catch(() => ({}))) as
     | DecodedVoiceReport
-    | { error?: string };
+    | {
+        error?: string;
+        discarded?: boolean;
+        code?: string;
+        allowedCategories?: string[];
+      };
 
   if (!res.ok) {
     const message =
       'error' in data && typeof data.error === 'string'
         ? data.error
         : `Could not decode voice input (HTTP ${res.status}).`;
+    if ('discarded' in data && data.discarded === true) {
+      throw new DiscardedReportError(
+        message,
+        typeof data.code === 'string' ? data.code : 'OUT_OF_SCOPE_REPORT',
+        Array.isArray(data.allowedCategories)
+          ? data.allowedCategories
+          : COMPLAINT_CATEGORIES
+      );
+    }
     throw new Error(message);
   }
 

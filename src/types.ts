@@ -110,6 +110,7 @@ export interface NewComplaintInput {
   authorName: string;
   isAnonymous: boolean;
   honeypot: string;
+  language?: SupportedLanguage;
 }
 
 export interface CreateComplaintResult {

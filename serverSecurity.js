@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
+import {
+  ALLOWED_CATEGORIES,
+  ALLOWED_CATEGORY_LIST,
+  formatOutOfScopeMessage,
+  validateSubmissionScope,
+} from './categoryClassifier.js';
 
-export const ALLOWED_CATEGORIES = new Set([
-  'Water Outage',
-  'Low Water Pressure',
-  'Water Quality',
-  'Other Water Issue',
-]);
+export { ALLOWED_CATEGORIES, ALLOWED_CATEGORY_LIST };
 
 export const ALLOWED_IMAGE_MIMES = new Set([
   'image/jpeg',
@@ -215,7 +216,13 @@ export function parseAndValidateComplaintPayload(body) {
     return { ok: false, status: 400, error: 'Invalid request payload.' };
   }
 
-  // 1. Parse and strictly allowlist water categories
+  const rawLang =
+    typeof body.language === 'string'
+      ? body.language.trim().toLowerCase()
+      : 'en';
+  const language = ALLOWED_LANGUAGES.has(rawLang) ? rawLang : 'en';
+
+  // 1. Parse and strictly allowlist the 4 supported water categories
   let parsedCategories;
   if (typeof body.categories === 'string') {
     if (body.categories.length > 1024) {
@@ -231,8 +238,11 @@ export function parseAndValidateComplaintPayload(body) {
   } else {
     return {
       ok: false,
-      status: 400,
-      error: 'Please select at least one water category.',
+      status: 422,
+      discarded: true,
+      code: 'OUT_OF_SCOPE_REPORT',
+      allowedCategories: ALLOWED_CATEGORY_LIST,
+      error: formatOutOfScopeMessage(language),
     };
   }
 
@@ -243,8 +253,11 @@ export function parseAndValidateComplaintPayload(body) {
   ) {
     return {
       ok: false,
-      status: 400,
-      error: 'Please select between 1 and 4 valid water categories.',
+      status: 422,
+      discarded: true,
+      code: 'OUT_OF_SCOPE_REPORT',
+      allowedCategories: ALLOWED_CATEGORY_LIST,
+      error: formatOutOfScopeMessage(language),
     };
   }
 
@@ -254,9 +267,11 @@ export function parseAndValidateComplaintPayload(body) {
     if (typeof item !== 'string' || !ALLOWED_CATEGORIES.has(item)) {
       return {
         ok: false,
-        status: 400,
-        error:
-          'Only water-related categories are accepted on OndaClara.',
+        status: 422,
+        discarded: true,
+        code: 'OUT_OF_SCOPE_REPORT',
+        allowedCategories: ALLOWED_CATEGORY_LIST,
+        error: formatOutOfScopeMessage(language),
       };
     }
     if (!seen.has(item)) {
@@ -289,7 +304,17 @@ export function parseAndValidateComplaintPayload(body) {
     };
   }
 
-  // 3. Validate attribution strictly
+  // 3. Enforce content scope against the 4 supported categories (discard off-topic reports)
+  const scopeResult = validateSubmissionScope({
+    categories: validCategories,
+    details,
+    language,
+  });
+  if (!scopeResult.ok) {
+    return scopeResult;
+  }
+
+  // 4. Validate attribution strictly
   if (
     body.isAnonymous !== undefined &&
     typeof body.isAnonymous !== 'string' &&

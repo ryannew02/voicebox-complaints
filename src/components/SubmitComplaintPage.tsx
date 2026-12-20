@@ -272,6 +272,7 @@ export function SubmitComplaintPage({
             : authorName.trim() || t.communityMemberLabel,
           isAnonymous,
           honeypot,
+          language,
         },
         (pct) => setUploadPercent(pct)
       );

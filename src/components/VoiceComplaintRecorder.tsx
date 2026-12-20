@@ -151,6 +151,7 @@ export function VoiceComplaintRecorder({
 
     setIsDecoding(true);
     setErrorMsg(null);
+    setFilledCategories(null);
     try {
       const decoded = await decodeVoiceTranscript(combined, language);
       setFilledCategories(decoded.categories);
@@ -159,6 +160,7 @@ export function VoiceComplaintRecorder({
         details: decoded.details,
       });
     } catch (err) {
+      setFilledCategories(null);
       setErrorMsg(err instanceof Error ? err.message : t.errDecodeFailed);
     } finally {
       setIsDecoding(false);
