@@ -307,8 +307,26 @@ export function SubmitComplaintPage({
 
   return (
     <section className="submit-section" aria-labelledby="submit-heading">
-      <div className="page-header submit-page-header">
-        <h1 id="submit-heading">{t.heading}</h1>
+      <div className="submit-community-banner">
+        <img
+          src="/images/community-rooftops.webp"
+          alt={t.communityBannerAlt}
+          className="submit-banner-img"
+        />
+        <div className="submit-banner-scrim" aria-hidden="true" />
+        <div className="submit-banner-content">
+          <div className="submit-banner-text">
+            <span className="submit-banner-badge">{t.communityBadge}</span>
+            <h1 id="submit-heading">{t.heading}</h1>
+          </div>
+          <div className="submit-banner-cameo">
+            <img
+              src="/images/mural-voice-mobile.webp"
+              alt={t.voiceCameoAlt}
+              loading="eager"
+            />
+          </div>
+        </div>
       </div>
 
       <div className="submit-single-column">

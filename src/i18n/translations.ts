@@ -41,6 +41,9 @@ export interface TranslationBundle {
   categories: Record<ComplaintCategory, string>;
   submit: {
     heading: string;
+    communityBadge: string;
+    communityBannerAlt: string;
+    voiceCameoAlt: string;
     publishedTitle: string;
     publishedBodyPrefix: string;
     publishedBodySuffix: string;
@@ -123,6 +126,8 @@ export interface TranslationBundle {
     expiresOnLabel: (dateStr: string) => string;
     retentionBadge: string;
     justNow: string;
+    bannerAlt: string;
+    emptyArtAlt: string;
   };
   report: {
     kicker: string;
@@ -177,6 +182,7 @@ export interface TranslationBundle {
     emptyStateBody: string;
     emptyStateBtn: string;
     errorTitle: string;
+    bannerAlt: string;
   };
   about: {
     eyebrow: string;
@@ -200,6 +206,27 @@ export interface TranslationBundle {
     disclaimerBodyStrong: string;
     disclaimerBodySuffix: string;
     disclaimerSub: string;
+    heroArtAlt: string;
+    heroArtCaption: string;
+    cultureSection: {
+      eyebrow: string;
+      title: string;
+      lead: string;
+      cards: Array<{
+        id: string;
+        image: string;
+        alt: string;
+        tag: string;
+        title: string;
+        caption: string;
+      }>;
+      stripTitle: string;
+      stripCards: Array<{
+        image: string;
+        alt: string;
+        caption: string;
+      }>;
+    };
   };
   voice: {
     title: string;
@@ -279,6 +306,11 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     },
     submit: {
       heading: 'Report a water issue',
+      communityBadge: 'Neighborhood Voices',
+      communityBannerAlt:
+        'Terracotta rooftops, blue rooftop water tanks (caixas d’água), and green hills across a Brazilian neighborhood',
+      voiceCameoAlt:
+        'Colorful street mural of a smiling resident holding a smartphone',
       publishedTitle: 'Complaint published',
       publishedBodyPrefix: 'Your water report tagged ',
       publishedBodySuffix: ' is now live on the Public Complaints board.',
@@ -371,6 +403,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       expiresOnLabel: (dateStr) => `Expires ${dateStr}`,
       retentionBadge: '30-day active window',
       justNow: 'Just now',
+      bannerAlt:
+        'Community street mural showing a golden ancestral elder beside a bright blue swirling Earth globe',
+      emptyArtAlt:
+        'Street mural of a crowned child gently tending colorful hillside neighborhood houses and a kite',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -431,6 +467,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         'Once residents submit water reports, OndaClara will summarize active reports from the last 30 days into a formal report for SABESP and public authorities.',
       emptyStateBtn: 'Submit a Water Report',
       errorTitle: 'Could not generate report',
+      bannerAlt:
+        'Hillside neighborhood valley overlooking homes, blue rooftop water tanks, and local streets',
     },
     about: {
       eyebrow: 'About OndaClara',
@@ -495,6 +533,89 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         ' (Companhia de Saneamento Básico do Estado de São Paulo) or any municipal, state, or federal government agency.',
       disclaimerSub:
         'Reports published on OndaClara create a public community record and do not automatically open an official utility ticket. For urgent water emergencies, please also contact official utility and municipal channels directly.',
+      heroArtAlt:
+        'Street mural of a crowned child tending colorful hillside neighborhood homes beneath a kite',
+      heroArtCaption:
+        'Neighborhood mural celebrating care, youth, and pride across the hillside.',
+      cultureSection: {
+        eyebrow: 'Community & Culture',
+        title: 'Built for the streets, murals, and homes of our neighborhoods',
+        lead: 'Across São Paulo hillsides and Brazilian neighborhoods, residents already look out for one another through mutirões, neighborhood associations, and WhatsApp groups. OndaClara turns that everyday solidarity into shared water transparency.',
+        cards: [
+          {
+            id: 'care',
+            image: '/images/mural-community-care.webp',
+            alt: 'Street mural of a crowned child gently tending colorful hillside homes and a kite',
+            tag: 'Cuidado Coletivo',
+            title: 'Every home matters on the hillside',
+            caption:
+              'When neighbors share what happens at their own tap, isolated struggles become visible as a shared community priority.',
+          },
+          {
+            id: 'rooftops',
+            image: '/images/community-rooftops.webp',
+            alt: 'Terracotta brick rooftops topped with blue water tanks against green hills',
+            tag: 'Caixas d’água',
+            title: 'Water reserves tell the real story',
+            caption:
+              'Blue rooftop caixas d’água keep families going when supply drops or pressure weakens—tracking outages early helps everyone prepare.',
+          },
+          {
+            id: 'ancestral',
+            image: '/images/mural-ancestral.webp',
+            alt: 'Golden ancestral elder mural beside a blue Earth globe painted on a neighborhood wall',
+            tag: 'Memória & Água',
+            title: 'Art that honors community roots',
+            caption:
+              'Local street art reminds us that clean water, living soil, and respect for future generations belong to the entire neighborhood.',
+          },
+          {
+            id: 'voice',
+            image: '/images/mural-voice-mobile.webp',
+            alt: 'Vibrant mural of a smiling resident holding a smartphone',
+            tag: 'WhatsApp & Voz',
+            title: 'Simple tools for real phones',
+            caption:
+              'From quick WhatsApp messages to pictogram cards with read-aloud audio, reporting should fit the way neighbors already connect.',
+          },
+          {
+            id: 'stream',
+            image: '/images/community-stream.webp',
+            alt: 'Urbanized neighborhood stream flanked by paved walkways and brick houses',
+            tag: 'Bairro Vivo',
+            title: 'Shared streets, shared waterways',
+            caption:
+              'Local streams and walkways weave through daily life—transparent public records help communities advocate for lasting infrastructure.',
+          },
+          {
+            id: 'lane',
+            image: '/images/neighborhood-lane.webp',
+            alt: 'Terracotta brick and pink neighborhood lane climbing toward distant hillside homes',
+            tag: 'Voz da Rua',
+            title: 'One street at a time',
+            caption:
+              'When water pressure fades up a steep lane, families feel it first. OndaClara keeps each block’s voice visible without exposing personal data.',
+          },
+        ],
+        stripTitle: 'Life in the Bairro',
+        stripCards: [
+          {
+            image: '/images/street-flag.webp',
+            alt: 'Terracotta brick street decorated with a painted Brazilian flag',
+            caption: 'Street pride & resilience painted right into the pavement.',
+          },
+          {
+            image: '/images/community-court.webp',
+            alt: 'Colorful community sports court beside a local school under blue skies',
+            caption: 'Where youth gather—quadras, schools, and shared gathering spaces.',
+          },
+          {
+            image: '/images/neighborhood-valley.webp',
+            alt: 'Wide view of a sunlit hillside valley filled with homes and rooftop water tanks',
+            caption: 'Connected homes across the valley, watching out for one another.',
+          },
+        ],
+      },
     },
     voice: {
       title: 'Speak your complaint',
@@ -575,6 +696,11 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     },
     submit: {
       heading: 'Registre um problema de água',
+      communityBadge: 'Vozes do Bairro',
+      communityBannerAlt:
+        'Telhados de tijolo aparente, caixas d’água azuis e morros verdes em uma comunidade brasileira',
+      voiceCameoAlt:
+        'Mural colorido de um morador sorrindo com um celular na mão',
       publishedTitle: 'Reclamação publicada',
       publishedBodyPrefix: 'Seu registro em ',
       publishedBodySuffix:
@@ -669,6 +795,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       expiresOnLabel: (dateStr) => `Expira em ${dateStr}`,
       retentionBadge: 'Janela ativa de 30 dias',
       justNow: 'Agora mesmo',
+      bannerAlt:
+        'Mural comunitário mostrando uma figura ancestral dourada ao lado do planeta Terra em azul',
+      emptyArtAlt:
+        'Mural de rua com criança coroada cuidando de casas coloridas na ladeira e uma pipa',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -729,6 +859,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         'Assim que moradores registrarem ocorrências de água, a OndaClara consolidará aqui os relatos ativos dos últimos 30 dias em um relatório formal para a SABESP e o governo.',
       emptyStateBtn: 'Registrar Problema de Água',
       errorTitle: 'Não foi possível gerar o relatório',
+      bannerAlt:
+        'Vista panorâmica do vale com moradias, caixas d’água azuis e ruas da comunidade',
     },
     about: {
       eyebrow: 'Sobre a OndaClara',
@@ -793,6 +925,89 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         ' (Companhia de Saneamento Básico do Estado de São Paulo) nem por qualquer órgão municipal, estadual ou federal.',
       disclaimerSub:
         'Os relatos publicados na OndaClara formam um registro comunitário público e não abrem protocolo oficial na concessionária. Em casos urgentes, acione também os canais oficiais.',
+      heroArtAlt:
+        'Mural de rua com criança coroada cuidando de casas coloridas na ladeira e uma pipa',
+      heroArtCaption:
+        'Arte do bairro celebrando cuidado, juventude e orgulho comunitário.',
+      cultureSection: {
+        eyebrow: 'Comunidade & Cultura',
+        title: 'Feito para as ruas, murais e casas dos nossos bairros',
+        lead: 'Nas ladeiras de São Paulo e em comunidades de todo o Brasil, moradores já cuidam uns dos outros por meio de mutirões, associações de moradores e grupos de WhatsApp. A OndaClara leva essa força coletiva para a transparência da água.',
+        cards: [
+          {
+            id: 'care',
+            image: '/images/mural-community-care.webp',
+            alt: 'Mural de rua com criança coroada cuidando de casas coloridas na ladeira e uma pipa',
+            tag: 'Cuidado Coletivo',
+            title: 'Cada casa importa na ladeira',
+            caption:
+              'Quando vizinhos contam o que acontece na própria torneira, problemas isolados viram prioridade visível para todo o bairro.',
+          },
+          {
+            id: 'rooftops',
+            image: '/images/community-rooftops.webp',
+            alt: 'Telhados de tijolo aparente com caixas d’água azuis e morros verdes ao fundo',
+            tag: 'Caixas d’água',
+            title: 'A reserva de água conta a história real',
+            caption:
+              'As caixas d’água azuis sustentam as famílias quando o abastecimento cai ou a pressão diminui — registrar cedo ajuda todos a se preparar.',
+          },
+          {
+            id: 'ancestral',
+            image: '/images/mural-ancestral.webp',
+            alt: 'Mural de figura ancestral dourada ao lado do globo terrestre azul pintado em muro do bairro',
+            tag: 'Memória & Água',
+            title: 'Arte que honra nossas raízes',
+            caption:
+              'A arte de rua lembra que água limpa, solo vivo e respeito às futuras gerações pertencem a toda a comunidade.',
+          },
+          {
+            id: 'voice',
+            image: '/images/mural-voice-mobile.webp',
+            alt: 'Mural vibrante de morador sorrindo enquanto segura um celular',
+            tag: 'WhatsApp & Voz',
+            title: 'Ferramentas simples para quem usa celular',
+            caption:
+              'De mensagens rápidas no WhatsApp a cartões com áudio em voz alta, relatar precisa acompanhar o jeito como o bairro já se comunica.',
+          },
+          {
+            id: 'stream',
+            image: '/images/community-stream.webp',
+            alt: 'Córrego urbanizado cercado por calçadas e casas de tijolo',
+            tag: 'Bairro Vivo',
+            title: 'Ruas e águas que atravessam a vida diária',
+            caption:
+              'Córregos e vielas fazem parte do caminho de todo dia — registros transparentes fortalecem pedidos por saneamento duradouro.',
+          },
+          {
+            id: 'lane',
+            image: '/images/neighborhood-lane.webp',
+            alt: 'Rua de tijolo aparente e fachada rosa subindo em direção às casas do morro',
+            tag: 'Voz da Rua',
+            title: 'Uma rua de cada vez',
+            caption:
+              'Quando a pressão cai na subida da viela, as famílias sentem primeiro. A OndaClara dá voz a cada quarteirão sem expor dados pessoais.',
+          },
+        ],
+        stripTitle: 'Vida no Bairro',
+        stripCards: [
+          {
+            image: '/images/street-flag.webp',
+            alt: 'Rua de tijolo aparente com bandeira do Brasil pintada no asfalto',
+            caption: 'Orgulho e resistência pintados direto no chão da rua.',
+          },
+          {
+            image: '/images/community-court.webp',
+            alt: 'Quadra comunitária colorida ao lado de escola sob céu azul',
+            caption: 'Onde a juventude se encontra — quadras, escolas e praças.',
+          },
+          {
+            image: '/images/neighborhood-valley.webp',
+            alt: 'Vista ampla de vale ensolarado com casas e caixas d’água nos telhados',
+            caption: 'Casas conectadas pelo vale, sempre atentas umas às outras.',
+          },
+        ],
+      },
     },
     voice: {
       title: 'Grave sua reclamação por voz',
@@ -877,6 +1092,11 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     },
     submit: {
       heading: 'Reporta un problema de agua',
+      communityBadge: 'Voces del Barrio',
+      communityBannerAlt:
+        'Techos de ladrillo, tinacos azules (caixas d’água) y colinas verdes en una comunidad brasileña',
+      voiceCameoAlt:
+        'Mural colorido de un vecino sonriendo con un teléfono móvil',
       publishedTitle: 'Queja publicada',
       publishedBodyPrefix: 'Tu reporte en ',
       publishedBodySuffix:
@@ -971,6 +1191,10 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       expiresOnLabel: (dateStr) => `Expira el ${dateStr}`,
       retentionBadge: 'Ventana activa de 30 días',
       justNow: 'Ahora mismo',
+      bannerAlt:
+        'Mural comunitario que muestra una figura ancestral dorada junto al planeta Tierra azul',
+      emptyArtAlt:
+        'Mural callejero de un niño coronado cuidando casas coloridas en la ladera y una cometa',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -1031,6 +1255,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         'Cuando los residentes envíen reportes de agua, OndaClara sintetizará aquí los reportes activos de los últimos 30 días en un informe formal para SABESP y el gobierno.',
       emptyStateBtn: 'Enviar un Reporte de Agua',
       errorTitle: 'No se pudo generar el informe',
+      bannerAlt:
+        'Vista del valle del barrio con viviendas, tinacos azules y calles locales',
     },
     about: {
       eyebrow: 'Sobre OndaClara',
@@ -1094,6 +1320,89 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         ' (Companhia de Saneamento Básico do Estado de São Paulo) ni por ningún organismo municipal, estatal o federal.',
       disclaimerSub:
         'Los reportes publicados en OndaClara crean un registro comunitario público y no generan automáticamente un ticket oficial. Ante emergencias urgentes, comunícate también con los canales oficiales.',
+      heroArtAlt:
+        'Mural callejero de un niño coronado cuidando casas coloridas en la ladera y una cometa',
+      heroArtCaption:
+        'Arte barrial que celebra el cuidado, la juventud y el orgullo comunitario.',
+      cultureSection: {
+        eyebrow: 'Comunidad y Cultura',
+        title: 'Hecho para las calles, murales y hogares de nuestros barrios',
+        lead: 'En las laderas de São Paulo y en barrios de todo Brasil, los vecinos ya se cuidan mediante mutirões, asociaciones vecinales y grupos de WhatsApp. OndaClara transforma esa solidaridad en transparencia sobre el agua.',
+        cards: [
+          {
+            id: 'care',
+            image: '/images/mural-community-care.webp',
+            alt: 'Mural callejero de un niño coronado cuidando casas coloridas en la ladera y una cometa',
+            tag: 'Cuidado Colectivo',
+            title: 'Cada hogar importa en la ladera',
+            caption:
+              'Cuando los vecinos comparten lo que pasa en su propio grifo, los problemas aislados se vuelven una prioridad visible para todo el barrio.',
+          },
+          {
+            id: 'rooftops',
+            image: '/images/community-rooftops.webp',
+            alt: 'Techos de ladrillo con tinacos azules y colinas verdes al fondo',
+            tag: 'Caixas d’água',
+            title: 'Las reservas de agua cuentan la historia real',
+            caption:
+              'Los tinacos azules sostienen a las familias cuando baja el servicio o la presión — reportar pronto ayuda a todos a prepararse.',
+          },
+          {
+            id: 'ancestral',
+            image: '/images/mural-ancestral.webp',
+            alt: 'Mural de una figura ancestral dorada junto al globo terráqueo azul',
+            tag: 'Memoria y Agua',
+            title: 'Arte que honra nuestras raíces',
+            caption:
+              'El arte urbano recuerda que el agua limpia, la tierra viva y el respeto por las próximas generaciones pertenecen a toda la comunidad.',
+          },
+          {
+            id: 'voice',
+            image: '/images/mural-voice-mobile.webp',
+            alt: 'Mural vibrante de un vecino sonriendo mientras sostiene un celular',
+            tag: 'WhatsApp y Voz',
+            title: 'Herramientas simples para teléfonos reales',
+            caption:
+              'Desde mensajes rápidos por WhatsApp hasta tarjetas con audio en voz alta, reportar debe adaptarse a cómo los vecinos ya se conectan.',
+          },
+          {
+            id: 'stream',
+            image: '/images/community-stream.webp',
+            alt: 'Arroyo urbanizado rodeado de aceras y casas de ladrillo',
+            tag: 'Barrio Vivo',
+            title: 'Calles y aguas compartidas',
+            caption:
+              'Los arroyos y senderos forman parte de la vida diaria — registros claros fortalecen las demandas de saneamiento duradero.',
+          },
+          {
+            id: 'lane',
+            image: '/images/neighborhood-lane.webp',
+            alt: 'Calle de ladrillo y fachada rosa subiendo hacia casas en la colina',
+            tag: 'Voz de la Calle',
+            title: 'Una calle a la vez',
+            caption:
+              'Cuando baja la presión en la cuesta, las familias lo sienten primero. OndaClara visibiliza cada cuadra sin exponer datos personales.',
+          },
+        ],
+        stripTitle: 'Vida en el Barrio',
+        stripCards: [
+          {
+            image: '/images/street-flag.webp',
+            alt: 'Calle de ladrillo con la bandera de Brasil pintada en el pavimento',
+            caption: 'Orgullo y resiliencia pintados en el propio suelo de la calle.',
+          },
+          {
+            image: '/images/community-court.webp',
+            alt: 'Cancha comunitaria colorida junto a una escuela bajo cielo azul',
+            caption: 'Donde se reúne la juventud — canchas, escuelas y plazas.',
+          },
+          {
+            image: '/images/neighborhood-valley.webp',
+            alt: 'Vista amplia de un valle soleado lleno de viviendas y tinacos',
+            caption: 'Hogares conectados en el valle, cuidándose unos a otros.',
+          },
+        ],
+      },
     },
     voice: {
       title: 'Graba tu queja por voz',

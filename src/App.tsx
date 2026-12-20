@@ -459,6 +459,7 @@ export function App() {
       </main>
 
       <footer className="site-footer no-print">
+        <div className="azulejo-divider" aria-hidden="true" />
         <div className="footer-inner">
           <p className="footer-brand">
             <strong>{t.disclaimer.footerBrand}</strong>

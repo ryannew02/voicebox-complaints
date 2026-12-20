@@ -21,39 +21,116 @@ export function AboutPage({
 
   return (
     <section className="about-page" aria-labelledby="about-heading">
-      <div className="about-hero">
-        <span className="about-eyebrow">{t.eyebrow}</span>
-        <h1 id="about-heading" className="about-hero-title">
-          &ldquo;{t.heroTitle}&rdquo;
-        </h1>
-        <p className="about-hero-lead">{t.heroLead}</p>
-        <div className="about-hero-actions">
-          <button
-            type="button"
-            id="about-submit-cta"
-            className="btn btn-coral"
-            onClick={onNavigateSubmit}
-          >
-            {t.reportIssueCta}
-          </button>
-          <button
-            type="button"
-            id="about-report-cta"
-            className="btn btn-hero-outline"
-            onClick={onNavigateReport}
-          >
-            {t.generateSummaryCta}
-          </button>
-          <button
-            type="button"
-            id="about-board-cta"
-            className="btn btn-hero-outline"
-            onClick={onNavigateBoard}
-          >
-            {t.viewReportsCta(totalComplaints)}
-          </button>
+      <div className="about-hero about-hero-photographic">
+        <img
+          src="/images/community-rooftops.webp"
+          alt=""
+          aria-hidden="true"
+          className="community-banner-bg"
+          loading="eager"
+        />
+        <div className="about-hero-scrim" aria-hidden="true" />
+        <div className="about-hero-grid">
+          <div className="about-hero-copy">
+            <span className="about-eyebrow">{t.eyebrow}</span>
+            <h1 id="about-heading" className="about-hero-title">
+              &ldquo;{t.heroTitle}&rdquo;
+            </h1>
+            <p className="about-hero-lead">{t.heroLead}</p>
+            <div className="about-hero-actions">
+              <button
+                type="button"
+                id="about-submit-cta"
+                className="btn btn-coral"
+                onClick={onNavigateSubmit}
+              >
+                {t.reportIssueCta}
+              </button>
+              <button
+                type="button"
+                id="about-report-cta"
+                className="btn btn-hero-outline"
+                onClick={onNavigateReport}
+              >
+                {t.generateSummaryCta}
+              </button>
+              <button
+                type="button"
+                id="about-board-cta"
+                className="btn btn-hero-outline"
+                onClick={onNavigateBoard}
+              >
+                {t.viewReportsCta(totalComplaints)}
+              </button>
+            </div>
+          </div>
+
+          <figure className="about-hero-postcard">
+            <span className="postcard-tape" aria-hidden="true" />
+            <img
+              src="/images/mural-community-care.webp"
+              alt={t.heroArtAlt}
+              loading="eager"
+            />
+            <figcaption>{t.heroArtCaption}</figcaption>
+          </figure>
         </div>
       </div>
+
+      <section
+        className="culture-story-section"
+        aria-labelledby="culture-story-heading"
+      >
+        <div className="culture-section-header">
+          <span className="page-kicker culture-kicker">
+            {t.cultureSection.eyebrow}
+          </span>
+          <h2 id="culture-story-heading">{t.cultureSection.title}</h2>
+          <p>{t.cultureSection.lead}</p>
+        </div>
+
+        <div className="culture-mosaic-grid">
+          {t.cultureSection.cards.map((card, idx) => {
+            const frameVariants = [
+              'frame-arch frame-tilt-left',
+              'frame-offset',
+              'frame-polaroid frame-tilt-right',
+              'frame-arch',
+              'frame-polaroid frame-tilt-left',
+              'frame-offset frame-tilt-right',
+            ];
+            return (
+              <figure
+                key={card.id}
+                className={`culture-card ${frameVariants[idx % frameVariants.length]}`}
+              >
+                <div className="culture-card-media">
+                  <img src={card.image} alt={card.alt} loading="lazy" />
+                  <span className="culture-card-tag">{card.tag}</span>
+                </div>
+                <figcaption className="culture-card-body">
+                  <h3>{card.title}</h3>
+                  <p>{card.caption}</p>
+                </figcaption>
+              </figure>
+            );
+          })}
+        </div>
+
+        <div className="bairro-strip-wrap">
+          <h3 className="bairro-strip-heading">{t.cultureSection.stripTitle}</h3>
+          <div className="bairro-strip-grid">
+            {t.cultureSection.stripCards.map((item, idx) => (
+              <figure key={idx} className="bairro-strip-card">
+                <div className="bairro-strip-media">
+                  <img src={item.image} alt={item.alt} loading="lazy" />
+                </div>
+                <figcaption>{item.caption}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      </section>
 
       <div className="purpose-grid" aria-label="Our purpose: problem and solution">
         <article className="purpose-card purpose-problem">

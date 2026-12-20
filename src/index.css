@@ -1,9 +1,9 @@
 :root {
-  /* Core Blue & Sky Surfaces */
-  --bg-page: #f2f7fd;
-  --bg-surface: #ffffff;
-  --bg-subtle: #e6f0fa;
-  --bg-hover: #d8e8f8;
+  /* Sunlit Warm Plaster & Cotton Paper Surfaces */
+  --bg-page: #f7f3ec;
+  --bg-surface: #fffdf9;
+  --bg-subtle: #efe7db;
+  --bg-hover: #e5d9c6;
 
   /* Ink & Deep Navy Hierarchy */
   --ink-primary: #0c2340;
@@ -47,9 +47,9 @@
   --slate-soft: #e2e8f0;
   --slate-ink: #334155;
 
-  /* Borders */
-  --border-subtle: #d6e4f2;
-  --border-strong: #b6cde6;
+  /* Warm Sandstone Borders */
+  --border-subtle: #e4d9c9;
+  --border-strong: #ccbda6;
 
   /* Semantic Feedback */
   --success-bg: #ecfdf5;
@@ -95,8 +95,8 @@ body {
   color: var(--ink-primary);
   background-color: var(--bg-page);
   background-image:
-    radial-gradient(circle at 12% 0%, rgba(2, 132, 199, 0.11), transparent 40%),
-    radial-gradient(circle at 88% 8%, rgba(79, 70, 229, 0.08), transparent 38%),
+    radial-gradient(circle at 10% 0%, rgba(234, 88, 12, 0.08), transparent 40%),
+    radial-gradient(circle at 90% 6%, rgba(2, 132, 199, 0.09), transparent 38%),
     radial-gradient(circle at 50% 100%, rgba(13, 148, 136, 0.06), transparent 45%);
   min-height: 100vh;
   line-height: 1.6;
@@ -139,7 +139,7 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 253, 249, 0.94);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: 0 4px 16px -12px rgba(12, 35, 64, 0.14);
@@ -431,13 +431,14 @@ h1 {
 }
 
 .btn-hero-outline {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(11, 31, 58, 0.56);
+  backdrop-filter: blur(4px);
   color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.45);
+  border-color: rgba(255, 255, 255, 0.62);
 }
 
 .btn-hero-outline:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(11, 31, 58, 0.76);
 }
 
 .btn-secondary {
@@ -1769,8 +1770,12 @@ h1 {
 .site-footer {
   background: #0c2340;
   color: #cbd5e1;
-  padding: 1.75rem 1.25rem;
+  padding: 0 0 1.75rem;
   text-align: center;
+}
+
+.site-footer .footer-inner {
+  padding: 1.6rem 1.25rem 0;
 }
 
 .footer-inner {
@@ -3752,5 +3757,548 @@ h1 {
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+/* ==========================================================================
+   Brazilian Community Warmth, Azulejo Divider & Editorial Photo Framing
+   ========================================================================== */
+.azulejo-divider {
+  width: 100%;
+  height: 7px;
+  background: repeating-linear-gradient(
+    90deg,
+    #1d4ed8 0px,
+    #1d4ed8 28px,
+    #f59e0b 28px,
+    #f59e0b 44px,
+    #0284c7 44px,
+    #0284c7 72px,
+    #ea580c 72px,
+    #ea580c 88px,
+    #0d9488 88px,
+    #0d9488 112px
+  );
+}
+
+/* Shared Photographic Banner Backdrop */
+.community-banner-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+}
+
+.community-banner-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    rgba(11, 31, 58, 0.9) 0%,
+    rgba(12, 35, 64, 0.8) 54%,
+    rgba(29, 78, 216, 0.62) 100%
+  );
+  z-index: 1;
+}
+
+.community-banner-inner {
+  position: relative;
+  z-index: 2;
+  margin-bottom: 0;
+}
+
+.banner-kicker {
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(253, 230, 138, 0.45);
+}
+
+/* Submit Page Compact Community Header Banner */
+.submit-community-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  min-height: 138px;
+  margin-bottom: 1.25rem;
+  border: 1px solid rgba(11, 31, 58, 0.14);
+  border-bottom: 4px solid #ea580c;
+  box-shadow: 0 12px 28px -16px rgba(12, 35, 64, 0.45);
+  display: flex;
+  align-items: center;
+}
+
+.submit-banner-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 58%;
+  z-index: 0;
+}
+
+.submit-banner-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    102deg,
+    rgba(11, 31, 58, 0.88) 0%,
+    rgba(12, 35, 64, 0.72) 60%,
+    rgba(234, 88, 12, 0.38) 100%
+  );
+  z-index: 1;
+}
+
+.submit-banner-content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 1.15rem 1.45rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.submit-banner-text {
+  min-width: 0;
+}
+
+.submit-banner-badge {
+  display: inline-block;
+  margin-bottom: 0.45rem;
+  padding: 0.16rem 0.65rem;
+  border-radius: 999px;
+  background: #fbbf24;
+  color: #0b1f3a;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.submit-banner-text h1 {
+  margin: 0;
+  color: #ffffff;
+  font-size: clamp(1.58rem, 3.2vw, 2.15rem);
+  line-height: 1.14;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.submit-banner-cameo {
+  flex-shrink: 0;
+  width: 96px;
+  height: 96px;
+  border-radius: 50% 50% 50% 18%;
+  overflow: hidden;
+  border: 3px solid #fffdf9;
+  box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.45);
+  transform: rotate(3deg);
+}
+
+.submit-banner-cameo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  display: block;
+}
+
+/* Board & Report Photographic Banners */
+.board-community-banner,
+.report-community-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 1.65rem 1.75rem;
+  margin-bottom: 1.35rem;
+  border-bottom: 4px solid #f59e0b;
+  box-shadow: 0 14px 32px -18px rgba(12, 35, 64, 0.46);
+}
+
+.board-community-banner h1,
+.report-community-banner h1 {
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
+}
+
+.board-community-banner .page-lead,
+.report-community-banner .page-lead {
+  color: #e2e8f0;
+}
+
+.board-community-banner .header-cta-group .btn-primary {
+  box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.45);
+}
+
+.empty-state-art {
+  width: 112px;
+  height: 112px;
+  margin: 0 auto 1rem;
+  border-radius: 50% 50% 16px 50%;
+  overflow: hidden;
+  border: 3px solid #fffdf9;
+  box-shadow: 0 10px 24px -10px rgba(12, 35, 64, 0.35);
+}
+
+.empty-state-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* About Hero Split Editorial Layout */
+.about-hero-photographic {
+  position: relative;
+  overflow: hidden;
+  padding: 2.35rem 2.15rem;
+  border-bottom: 5px solid #ea580c;
+}
+
+.about-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    rgba(11, 31, 58, 0.9) 0%,
+    rgba(12, 35, 64, 0.8) 54%,
+    rgba(29, 78, 216, 0.62) 100%
+  );
+  z-index: 1;
+}
+
+.about-hero-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 310px);
+  gap: 2rem;
+  align-items: center;
+}
+
+.about-hero-postcard {
+  position: relative;
+  margin: 0;
+  padding: 0.72rem 0.72rem 0.95rem;
+  background: #fffdf9;
+  border-radius: 14px;
+  box-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.52);
+  transform: rotate(2deg);
+  transition: transform 220ms ease;
+}
+
+.about-hero-postcard:hover {
+  transform: rotate(0deg) translateY(-2px);
+}
+
+.postcard-tape {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-2deg);
+  width: 78px;
+  height: 22px;
+  border-radius: 3px;
+  background: rgba(234, 88, 12, 0.78);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.about-hero-postcard img {
+  width: 100%;
+  aspect-ratio: 1 / 0.92;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+}
+
+.about-hero-postcard figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+/* Community & Culture Editorial Gallery */
+.culture-story-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.45rem;
+}
+
+.culture-section-header {
+  max-width: 740px;
+}
+
+.culture-kicker {
+  background: var(--coral-soft);
+  color: var(--coral-ink);
+}
+
+.culture-section-header h2 {
+  margin: 0.15rem 0 0.5rem;
+  font-family: var(--font-serif);
+  font-size: clamp(1.45rem, 3vw, 2.05rem);
+  line-height: 1.18;
+  color: var(--ink-primary);
+}
+
+.culture-section-header p {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.culture-mosaic-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.4rem 1.25rem;
+  align-items: stretch;
+}
+
+.culture-card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fffdf9;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 10px 26px -16px rgba(12, 35, 64, 0.25);
+  transition: transform 200ms ease, box-shadow 200ms ease;
+}
+
+.culture-card:hover {
+  transform: translateY(-4px) rotate(0deg);
+  box-shadow: 0 18px 34px -16px rgba(12, 35, 64, 0.34);
+}
+
+.frame-arch {
+  border-radius: 120px 120px 16px 16px;
+}
+
+.frame-offset {
+  box-shadow: 6px 6px 0 rgba(234, 88, 12, 0.18),
+    0 12px 26px -16px rgba(12, 35, 64, 0.25);
+}
+
+.frame-polaroid {
+  padding: 0.6rem 0.6rem 0.2rem;
+  background: #fffcf5;
+}
+
+.frame-polaroid .culture-card-media {
+  border-radius: 10px;
+}
+
+.frame-tilt-left {
+  transform: rotate(-0.8deg);
+}
+
+.frame-tilt-right {
+  transform: rotate(0.8deg);
+}
+
+.culture-card-media {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  background: #efe7db;
+}
+
+.culture-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.culture-card-tag {
+  position: absolute;
+  bottom: 0.6rem;
+  left: 0.6rem;
+  padding: 0.2rem 0.62rem;
+  border-radius: 999px;
+  background: rgba(11, 31, 58, 0.84);
+  color: #fde68a;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  backdrop-filter: blur(4px);
+}
+
+.culture-card-body {
+  padding: 0.95rem 1.05rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.culture-card-body h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.08rem;
+  line-height: 1.25;
+  color: var(--ink-primary);
+}
+
+.culture-card-body p {
+  margin: 0;
+  font-size: 0.87rem;
+  line-height: 1.52;
+  color: var(--ink-secondary);
+}
+
+/* Compact 3-photo "Life in the Bairro" Strip */
+.bairro-strip-wrap {
+  margin-top: 0.35rem;
+  padding: 1.25rem;
+  border-radius: 18px;
+  background: #efe7db;
+  border: 1px solid #dfd2be;
+}
+
+.bairro-strip-heading {
+  margin: 0 0 0.95rem;
+  font-family: var(--font-serif);
+  font-size: 1.12rem;
+  color: var(--ink-primary);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.bairro-strip-heading::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #ea580c;
+  transform: rotate(45deg);
+}
+
+.bairro-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.bairro-strip-card {
+  margin: 0;
+  padding: 0.5rem 0.5rem 0.7rem;
+  background: #fffdf9;
+  border-radius: 12px;
+  border: 1px solid #e4d9c9;
+  box-shadow: 0 6px 16px -10px rgba(12, 35, 64, 0.2);
+}
+
+.bairro-strip-media {
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  max-height: 220px;
+  background: #e5d9c6;
+}
+
+.bairro-strip-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bairro-strip-card figcaption {
+  margin-top: 0.55rem;
+  font-size: 0.81rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 960px) {
+  .culture-mosaic-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .about-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .about-hero-postcard {
+    max-width: 310px;
+    margin: 0.25rem auto 0;
+    transform: rotate(0deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .submit-community-banner {
+    min-height: 106px;
+    margin-bottom: 1rem;
+    border-radius: 14px;
+  }
+
+  .submit-banner-content {
+    padding: 0.9rem 1rem;
+  }
+
+  .submit-banner-cameo {
+    display: none;
+  }
+
+  .board-community-banner,
+  .report-community-banner {
+    padding: 1.15rem 1rem;
+    border-radius: 16px;
+    margin-bottom: 1rem;
+  }
+
+  .about-hero-photographic {
+    padding: 1.35rem 1.1rem;
+  }
+
+  .culture-mosaic-grid,
+  .bairro-strip-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .frame-arch {
+    border-radius: 64px 64px 16px 16px;
+  }
+
+  .frame-tilt-left,
+  .frame-tilt-right,
+  .about-hero-postcard {
+    transform: none;
+  }
+}
+
+@media print {
+  .report-community-banner {
+    box-shadow: none;
+    border: none;
+    border-bottom: 2px solid #cbd5e1;
+    border-radius: 0;
+    padding: 0 0 0.75rem;
+    margin-bottom: 1rem;
+  }
+
+  .report-community-banner h1,
+  .report-community-banner .page-lead {
+    color: #0c2340 !important;
+    text-shadow: none;
+  }
+
+  .report-community-banner .banner-kicker {
+    color: #1d4ed8;
+    background: #dbeafe;
+    border-color: #93c5fd;
   }
 }

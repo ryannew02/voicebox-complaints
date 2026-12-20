@@ -161,11 +161,20 @@ export function CommunityReportPage({
 
   return (
     <section className="report-page" aria-labelledby="report-heading">
-      <div className="page-header-row">
-        <div className="page-header">
-          <span className="page-kicker">{t.kicker}</span>
-          <h1 id="report-heading">{t.heading}</h1>
-          <p className="page-lead">{t.lead}</p>
+      <div className="report-community-banner">
+        <img
+          src="/images/neighborhood-valley.webp"
+          alt={t.bannerAlt}
+          className="community-banner-bg no-print"
+          loading="eager"
+        />
+        <div className="community-banner-scrim no-print" aria-hidden="true" />
+        <div className="page-header-row community-banner-inner">
+          <div className="page-header">
+            <span className="page-kicker banner-kicker">{t.kicker}</span>
+            <h1 id="report-heading">{t.heading}</h1>
+            <p className="page-lead">{t.lead}</p>
+          </div>
         </div>
       </div>
 

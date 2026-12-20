@@ -234,36 +234,45 @@ export function ComplaintsBoardPage({
 
   return (
     <section aria-labelledby="board-heading">
-      <div className="page-header-row">
-        <div className="page-header">
-          <span className="page-kicker">{t.kicker}</span>
-          <h1 id="board-heading">{t.heading}</h1>
-          <p className="page-lead">{t.lead}</p>
-        </div>
+      <div className="board-community-banner">
+        <img
+          src="/images/mural-ancestral.webp"
+          alt={t.bannerAlt}
+          className="community-banner-bg"
+          loading="eager"
+        />
+        <div className="community-banner-scrim" aria-hidden="true" />
+        <div className="page-header-row community-banner-inner">
+          <div className="page-header">
+            <span className="page-kicker banner-kicker">{t.kicker}</span>
+            <h1 id="board-heading">{t.heading}</h1>
+            <p className="page-lead">{t.lead}</p>
+          </div>
 
-        <div className="header-cta-group">
-          <a
-            href="/report"
-            id="board-ai-report-btn"
-            className="btn btn-primary"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigateReport();
-            }}
-          >
-            {t.generateReportBtn}
-          </a>
-          <a
-            href="/"
-            id="board-write-complaint-btn"
-            className="btn btn-coral"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigateSubmit();
-            }}
-          >
-            {t.fileComplaintBtn}
-          </a>
+          <div className="header-cta-group">
+            <a
+              href="/report"
+              id="board-ai-report-btn"
+              className="btn btn-primary"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigateReport();
+              }}
+            >
+              {t.generateReportBtn}
+            </a>
+            <a
+              href="/"
+              id="board-write-complaint-btn"
+              className="btn btn-coral"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigateSubmit();
+              }}
+            >
+              {t.fileComplaintBtn}
+            </a>
+          </div>
         </div>
       </div>
 
@@ -394,6 +403,13 @@ export function ComplaintsBoardPage({
         </div>
       ) : complaints.length === 0 ? (
         <div className="empty-state">
+          <div className="empty-state-art">
+            <img
+              src="/images/mural-community-care.webp"
+              alt={t.emptyArtAlt}
+              loading="lazy"
+            />
+          </div>
           <h2>{t.emptyTitle}</h2>
           <p>{t.emptyBody}</p>
           <button
