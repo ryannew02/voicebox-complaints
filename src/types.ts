@@ -104,6 +104,8 @@ export interface Complaint {
   media: ComplaintMediaMeta[];
   authorName: string;
   isAnonymous: boolean;
+  /** Public upvote tally (voters themselves are server-only). */
+  upvoteCount: number;
   createdAt: Date | null;
   expiresAt: Date | null;
 }

@@ -339,6 +339,8 @@ export function App() {
             loadError={complaintsError}
             onNavigateSubmit={() => navigate('submit')}
             onNavigateReport={() => navigate('report')}
+            isSignedIn={isSignedIn}
+            onRequestSignIn={handleSignIn}
           />
         ) : route === 'report' ? (
           <CommunityReportPage

@@ -1,5 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchMyUpvotedIds, setComplaintUpvote } from '../complaintsService';
 import { getCategoryLabel, TRANSLATIONS } from '../i18n/translations';
+import {
+  sortComplaintsByTraction,
+  type SortOrder,
+} from '../../tractionRanking.js';
 import {
   CATEGORY_METADATA,
   getCategoryTone,
@@ -16,9 +21,15 @@ interface ComplaintsBoardPageProps {
   loadError: string | null;
   onNavigateSubmit: () => void;
   onNavigateReport: () => void;
+  isSignedIn: boolean;
+  onRequestSignIn: () => Promise<unknown>;
 }
 
-type SortOrder = 'newest' | 'oldest';
+interface UpvoteOverride {
+  upvoted: boolean;
+  count: number;
+  pending: boolean;
+}
 
 function formatTimestamp(
   date: Date | null,
@@ -58,6 +69,8 @@ export function ComplaintsBoardPage({
   loadError,
   onNavigateSubmit,
   onNavigateReport,
+  isSignedIn,
+  onRequestSignIn,
 }: ComplaintsBoardPageProps) {
   const t = TRANSLATIONS[language].board;
 
@@ -66,7 +79,115 @@ export function ComplaintsBoardPage({
     ComplaintCategory[]
   >([]);
   const [mediaOnly, setMediaOnly] = useState(false);
-  const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('trending');
+
+  // Upvote state: which reports the signed-in user has upvoted (from the server),
+  // plus optimistic per-report overrides so clicks feel instant.
+  const [myUpvotes, setMyUpvotes] = useState<Set<string>>(() => new Set());
+  const [overrides, setOverrides] = useState<Record<string, UpvoteOverride>>({});
+  const [upvoteError, setUpvoteError] = useState<string | null>(null);
+  const checkedIdsRef = useRef<Set<string>>(new Set());
+
+  // Load the user's existing upvotes for reports we haven't checked yet.
+  useEffect(() => {
+    if (!isSignedIn) {
+      checkedIdsRef.current = new Set();
+      setMyUpvotes(new Set());
+      setOverrides({});
+      return;
+    }
+    const unchecked = complaints
+      .map((c) => c.id)
+      .filter((id) => !checkedIdsRef.current.has(id));
+    if (unchecked.length === 0) return;
+    unchecked.forEach((id) => checkedIdsRef.current.add(id));
+    let cancelled = false;
+    fetchMyUpvotedIds(unchecked)
+      .then((ids) => {
+        if (cancelled || ids.length === 0) return;
+        setMyUpvotes((prev) => new Set([...prev, ...ids]));
+      })
+      .catch(() => {
+        // Non-fatal: buttons simply render un-highlighted until the next attempt.
+        unchecked.forEach((id) => checkedIdsRef.current.delete(id));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [complaints, isSignedIn]);
+
+  // Drop settled overrides once the live Firestore count has caught up.
+  useEffect(() => {
+    setOverrides((prev) => {
+      let changed = false;
+      const next: Record<string, UpvoteOverride> = {};
+      for (const [id, ov] of Object.entries(prev)) {
+        const live = complaints.find((c) => c.id === id);
+        if (!ov.pending && (!live || live.upvoteCount === ov.count)) {
+          changed = true;
+          continue;
+        }
+        next[id] = ov;
+      }
+      return changed ? next : prev;
+    });
+  }, [complaints]);
+
+  const handleUpvoteClick = useCallback(
+    async (complaint: Complaint) => {
+      if (!isSignedIn) {
+        await onRequestSignIn();
+        return;
+      }
+      const id = complaint.id;
+      const current = overrides[id];
+      if (current?.pending) return;
+
+      const wasUpvoted = current?.upvoted ?? myUpvotes.has(id);
+      const baseCount = current?.count ?? complaint.upvoteCount;
+      const nextUpvoted = !wasUpvoted;
+
+      setUpvoteError(null);
+      setOverrides((prev) => ({
+        ...prev,
+        [id]: {
+          upvoted: nextUpvoted,
+          count: Math.max(0, baseCount + (nextUpvoted ? 1 : -1)),
+          pending: true,
+        },
+      }));
+
+      try {
+        const result = await setComplaintUpvote(id, nextUpvoted);
+        setMyUpvotes((prev) => {
+          const next = new Set(prev);
+          if (result.upvoted) next.add(id);
+          else next.delete(id);
+          return next;
+        });
+        setOverrides((prev) => ({
+          ...prev,
+          [id]: {
+            upvoted: result.upvoted,
+            count: result.upvoteCount,
+            pending: false,
+          },
+        }));
+      } catch (err) {
+        setOverrides((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setUpvoteError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Please try again.'
+        );
+      }
+    },
+    [isSignedIn, onRequestSignIn, overrides, myUpvotes]
+  );
 
   function toggleFilterCategory(cat: ComplaintCategory) {
     setSelectedCategories((prev) =>
@@ -99,10 +220,7 @@ export function ComplaintsBoardPage({
       );
     });
 
-    if (sortOrder === 'oldest') {
-      return [...matched].reverse();
-    }
-    return matched;
+    return sortComplaintsByTraction(matched, sortOrder);
   }, [complaints, searchQuery, selectedCategories, mediaOnly, sortOrder, language]);
 
   const hasActiveFilters =
@@ -196,6 +314,8 @@ export function ComplaintsBoardPage({
               value={sortOrder}
               onChange={(e) => setSortOrder(e.target.value as SortOrder)}
             >
+              <option value="trending">{t.sortTrending}</option>
+              <option value="mostUpvoted">{t.sortMostUpvoted}</option>
               <option value="newest">{t.sortNewest}</option>
               <option value="oldest">{t.sortOldest}</option>
             </select>
@@ -237,6 +357,17 @@ export function ComplaintsBoardPage({
           })}
         </div>
       </div>
+
+      {upvoteError && (
+        <div
+          className="alert alert-error"
+          role="alert"
+          style={{ marginBottom: '1rem' }}
+        >
+          <span className="alert-title">{t.upvoteErrorTitle}</span>
+          <span>{upvoteError}</span>
+        </div>
+      )}
 
       {loadError && (
         <div
@@ -311,6 +442,9 @@ export function ComplaintsBoardPage({
               const primaryTone = getCategoryTone(
                 complaint.categories[0] ?? 'Other Water Issue'
               );
+              const override = overrides[complaint.id];
+              const upvoted = override?.upvoted ?? myUpvotes.has(complaint.id);
+              const upvoteCount = override?.count ?? complaint.upvoteCount;
               const expiryLabel = formatExpiryShort(
                 complaint.expiresAt,
                 language
@@ -377,6 +511,40 @@ export function ComplaintsBoardPage({
                         </span>
                       )}
                     </div>
+
+                    <button
+                      type="button"
+                      id={`upvote-${complaint.id}`}
+                      className={`upvote-btn${upvoted ? ' active' : ''}${
+                        isSignedIn ? '' : ' locked'
+                      }`}
+                      aria-pressed={upvoted}
+                      aria-label={t.upvoteAria(upvoteCount)}
+                      title={isSignedIn ? undefined : t.upvoteSignInTooltip}
+                      disabled={override?.pending}
+                      onClick={() => void handleUpvoteClick(complaint)}
+                    >
+                      <svg
+                        className="upvote-icon"
+                        viewBox="0 0 24 24"
+                        width="18"
+                        height="18"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <path
+                          d="M12 4 4 14h5v6h6v-6h5z"
+                          fill={upvoted ? 'currentColor' : 'none'}
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span className="upvote-label">
+                        {upvoted ? t.upvotedLabel : t.upvoteLabel}
+                      </span>
+                      <span className="upvote-count">{upvoteCount}</span>
+                    </button>
 
                     {expiryLabel && (
                       <span

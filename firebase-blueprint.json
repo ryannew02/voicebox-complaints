@@ -63,6 +63,11 @@
           "type": "boolean",
           "description": "Whether the submitter chose to post anonymously."
         },
+        "upvoteCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Public upvote tally. Written only by server.js transactions; voter records live in the server-only complaints/{id}/upvotes/{uid} subcollection."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -2837,3 +2837,49 @@ h1 {
     display: none;
   }
 }
+
+/* Upvote button */
+.upvote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 40px;
+  padding: 0.35rem 0.8rem;
+  border: 1.5px solid var(--border, #c9d6e2);
+  border-radius: 999px;
+  background: #fff;
+  color: #1f4f7a;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+}
+.upvote-btn:hover:not(:disabled) {
+  background: #eaf4fc;
+  border-color: #1f78c1;
+}
+.upvote-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.upvote-btn.active {
+  background: #1f78c1;
+  border-color: #1f78c1;
+  color: #fff;
+}
+.upvote-btn.locked {
+  opacity: 0.85;
+  border-style: dashed;
+}
+.upvote-btn:disabled {
+  cursor: progress;
+  opacity: 0.75;
+}
+.upvote-btn:focus-visible {
+  outline: 3px solid #f5a623;
+  outline-offset: 2px;
+}
+.upvote-count {
+  min-width: 1.2em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

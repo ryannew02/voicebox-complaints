@@ -93,6 +93,13 @@ export interface TranslationBundle {
     mediaOnlyBtn: string;
     sortNewest: string;
     sortOldest: string;
+    sortTrending: string;
+    sortMostUpvoted: string;
+    upvoteLabel: string;
+    upvotedLabel: string;
+    upvoteAria: (count: number) => string;
+    upvoteSignInTooltip: string;
+    upvoteErrorTitle: string;
     allCategories: string;
     loadErrorTitle: string;
     emptyTitle: string;
@@ -299,6 +306,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       mediaOnlyBtn: 'With media',
       sortNewest: 'Newest first',
       sortOldest: 'Oldest first',
+      sortTrending: 'Trending',
+      sortMostUpvoted: 'Most upvoted',
+      upvoteLabel: 'Upvote',
+      upvotedLabel: 'Upvoted',
+      upvoteAria: (count: number) => `Upvote this report (${count} ${count === 1 ? 'upvote' : 'upvotes'})`,
+      upvoteSignInTooltip: 'Sign in with Google to upvote reports',
+      upvoteErrorTitle: 'Could not update your upvote',
       allCategories: 'All',
       loadErrorTitle: 'Could not load complaints',
       emptyTitle: 'No active water complaints',
@@ -557,6 +571,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       mediaOnlyBtn: 'Com mídia',
       sortNewest: 'Mais recentes',
       sortOldest: 'Mais antigas',
+      sortTrending: 'Em alta',
+      sortMostUpvoted: 'Mais apoiadas',
+      upvoteLabel: 'Apoiar',
+      upvotedLabel: 'Apoiado',
+      upvoteAria: (count: number) => `Apoiar este relato (${count} ${count === 1 ? 'apoio' : 'apoios'})`,
+      upvoteSignInTooltip: 'Entre com o Google para apoiar relatos',
+      upvoteErrorTitle: 'Não foi possível atualizar seu apoio',
       allCategories: 'Todas',
       loadErrorTitle: 'Não foi possível carregar as reclamações',
       emptyTitle: 'Nenhuma reclamação ativa de água',
@@ -819,6 +840,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       mediaOnlyBtn: 'Con archivos',
       sortNewest: 'Más recientes',
       sortOldest: 'Más antiguos',
+      sortTrending: 'Tendencia',
+      sortMostUpvoted: 'Más apoyados',
+      upvoteLabel: 'Apoyar',
+      upvotedLabel: 'Apoyado',
+      upvoteAria: (count: number) => `Apoyar este reporte (${count} ${count === 1 ? 'apoyo' : 'apoyos'})`,
+      upvoteSignInTooltip: 'Inicia sesión con Google para apoyar reportes',
+      upvoteErrorTitle: 'No se pudo actualizar tu apoyo',
       allCategories: 'Todas',
       loadErrorTitle: 'No se pudieron cargar las quejas',
       emptyTitle: 'No hay quejas de agua activas',

@@ -12,6 +12,7 @@ OndaClara is a **single-repo React + Express monolith** backed by **Cloud Firest
 The key architectural idea is an **asymmetric read/write split**:
 - **Public Reads (Fast & Real-Time):** The React SPA reads active `/complaints` (created within the last 30 days) and `/complaints/{id}/mediaChunks` directly from Firestore using `onSnapshot` listeners. `firestore.rules` allows bounded public reads (`limit <= 100` for complaints, `limit <= 50` for media chunks) and denies **all** direct client writes.
 - **All Writes & Protected Operations (Server-Mediated):** Creating complaints, uploading/chunking media, decoding voice transcripts, generating community reports, and purging expired >30-day complaints all flow through `server.js` using the **Firebase Admin SDK**.
+- **Upvotes (Google sign-in required):** `POST /api/complaints/:id/upvote` toggles a vote inside a Firestore transaction; the voter's uid is the doc ID of the server-only `complaints/{id}/upvotes/{uid}` subcollection (one vote per user per report), and only the public `upvoteCount` tally is readable. The board defaults to **Trending** (upvotes decayed by age) with a **Most upvoted** option, and the Community Report lists higher-upvoted concerns first.
 - **Privacy & 30-Day Retention Lifecycle:** Public complaint documents never store `ownerId` or user identifiers. Every report and media chunk receives an `expiresAt` timestamp (`createdAt + 30 days`) backed by native Firestore TTL policies, automated server cleanup sweeps (`purgeExpiredComplaints`), and 30-day read-query cutoffs.
 
 ### High-Level Architecture
@@ -109,7 +110,8 @@ All environment variables are **optional** for basic local startup, though sever
 | **EN / PT / ES UI translations & motto** | `src/i18n/translations.ts` |
 | **Submit complaint form, infographic cards & 30-day retention confirmation** | `src/components/SubmitComplaintPage.tsx`, `src/components/WaterCategoryCard.tsx` |
 | **Voice recorder (Web Speech API, Google Sign-In gated)** | `src/components/VoiceComplaintRecorder.tsx` |
-| **Public complaints board, multiselect filters & 30-day expiry badges** | `src/components/ComplaintsBoardPage.tsx` |
+| **Public complaints board, multiselect filters, upvote button & 30-day expiry badges** | `src/components/ComplaintsBoardPage.tsx` |
+| **Upvote API (`POST /api/complaints/:id/upvote`, `POST /api/upvotes/lookup`) & traction sorting (Trending / Most upvoted)** | `server.js`, `tractionRanking.js`, `src/complaintsService.ts` |
 | **Lazy photo/video chunk assembly & lightbox modal** | `src/components/ComplaintMediaGallery.tsx` |
 | **Community Report page (Google Sign-In gated, Copy & Print/PDF)** | `src/components/CommunityReportPage.tsx` |
 | **About Us page (Problem, Solution, SABESP & water safety disclaimers)** | `src/components/AboutPage.tsx` |

@@ -14,6 +14,10 @@ import {
 } from '../categoryClassifier.js';
 import { generateCommunityReport } from '../reportSynthesizer.js';
 import { createApp, purgeExpiredComplaints } from '../server.js';
+import {
+  sortComplaintsByTraction,
+  trendingScore,
+} from '../tractionRanking.js';
 import * as serverSecurity from '../serverSecurity.js';
 import { parseAndValidateComplaintPayload } from '../serverSecurity.js';
 import { decodeVoiceComplaint } from '../voiceDecoder.js';
@@ -58,6 +62,13 @@ function createInMemoryFirestore() {
       },
       async delete() {
         getCollectionMap(collectionName).delete(id);
+      },
+      async set(data) {
+        getCollectionMap(collectionName).set(id, { ...data });
+      },
+      async update(data) {
+        const col = getCollectionMap(collectionName);
+        col.set(id, { ...(col.get(id) || {}), ...data });
       },
     };
   }
@@ -176,6 +187,19 @@ function createInMemoryFirestore() {
           }
         },
       };
+    },
+    // Serialized transaction mock: reads see committed state, writes apply on success.
+    async runTransaction(fn) {
+      const ops = [];
+      const tx = {
+        get: (ref) => ref.get(),
+        set: (ref, data) => ops.push(() => ref.set(data)),
+        update: (ref, data) => ops.push(() => ref.update(data)),
+        delete: (ref) => ops.push(() => ref.delete()),
+      };
+      const result = await fn(tx);
+      for (const op of ops) await op();
+      return result;
     },
     reset() {
       collections.clear();
@@ -943,5 +967,293 @@ describe('3. HTTP & DB integration tests: 30-day retention, physical purge, and 
     }
 
     assert.equal(db.getSavedComplaints().length, 0);
+  });
+});
+
+describe('4. Upvotes: auth, toggle, one-vote-per-user, sorting, retention', () => {
+  let db;
+  let server;
+  let baseUrl;
+  const nowMs = Date.parse('2026-12-20T12:00:00.000Z');
+
+  const TOKENS = {
+    'token-alice': { uid: 'alice', firebase: { sign_in_provider: 'google.com' } },
+    'token-bob': { uid: 'bob', firebase: { sign_in_provider: 'google.com' } },
+    'token-anon': { uid: 'anon-1', firebase: { sign_in_provider: 'anonymous' } },
+  };
+
+  function seedReport(id, overrides = {}) {
+    db.seedComplaint(id, {
+      categories: ['Water Outage'],
+      details: 'No running water since morning.',
+      media: [],
+      upvoteCount: 0,
+      createdAt: new Date(nowMs - DAY_MS),
+      expiresAt: new Date(nowMs + 29 * DAY_MS),
+      ...overrides,
+    });
+  }
+
+  function upvote(id, token, body) {
+    return fetch(`${baseUrl}/api/complaints/${id}/upvote`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body ?? {}),
+    });
+  }
+
+  function lookup(ids, token) {
+    return fetch(`${baseUrl}/api/upvotes/lookup`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ ids }),
+    });
+  }
+
+  const storedCount = (id) =>
+    db.collections.get('complaints')?.get(id)?.upvoteCount;
+  const voteDocs = (id) =>
+    db.collections.get(`complaints/${id}/upvotes`) ?? new Map();
+
+  before(async () => {
+    db = createInMemoryFirestore();
+    const fakeAuth = {
+      async verifyIdToken(token) {
+        if (TOKENS[token]) return TOKENS[token];
+        throw new Error('invalid token');
+      },
+    };
+    const app = createApp({
+      adminDb: db,
+      adminAuth: fakeAuth,
+      adminAppCheck: { async verifyToken() { return {}; } },
+      appCheckEnforced: false,
+      nowFn: () => new Date(nowMs),
+      purgeIntervalMs: 0,
+    });
+    await new Promise((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('blocks unauthenticated, invalid-token, and anonymous-session upvote requests without changing any data', async () => {
+    db.reset();
+    seedReport('r1');
+
+    for (const token of [undefined, 'garbage-token', 'token-anon']) {
+      const res = await upvote('r1', token);
+      assert.equal(res.status, 401, `token=${token}`);
+    }
+    const lookupRes = await lookup(['r1'], undefined);
+    assert.equal(lookupRes.status, 401);
+
+    assert.equal(storedCount('r1'), 0);
+    assert.equal(voteDocs('r1').size, 0);
+  });
+
+  it('lets an authenticated user upvote, then toggle the upvote off', async () => {
+    db.reset();
+    seedReport('r1');
+
+    const on = await upvote('r1', 'token-alice');
+    assert.equal(on.status, 200);
+    assert.deepEqual(await on.json(), { id: 'r1', upvoted: true, upvoteCount: 1 });
+    assert.equal(storedCount('r1'), 1);
+    assert.ok(voteDocs('r1').has('alice'));
+
+    const off = await upvote('r1', 'token-alice');
+    assert.equal(off.status, 200);
+    assert.deepEqual(await off.json(), { id: 'r1', upvoted: false, upvoteCount: 0 });
+    assert.equal(storedCount('r1'), 0);
+    assert.equal(voteDocs('r1').size, 0);
+  });
+
+  it('prevents duplicate votes: explicit upvoted=true is idempotent and each user counts once', async () => {
+    db.reset();
+    seedReport('r1');
+
+    for (let i = 0; i < 3; i++) {
+      const res = await upvote('r1', 'token-alice', { upvoted: true });
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).upvoteCount, 1);
+    }
+    assert.equal(storedCount('r1'), 1);
+
+    const bob = await upvote('r1', 'token-bob', { upvoted: true });
+    assert.equal((await bob.json()).upvoteCount, 2);
+    assert.equal(voteDocs('r1').size, 2);
+
+    // Removing a vote that doesn't exist never drives the count negative.
+    const removeTwice1 = await upvote('r1', 'token-alice', { upvoted: false });
+    const removeTwice2 = await upvote('r1', 'token-alice', { upvoted: false });
+    assert.equal((await removeTwice1.json()).upvoteCount, 1);
+    assert.equal((await removeTwice2.json()).upvoteCount, 1);
+    assert.equal(storedCount('r1'), 1);
+  });
+
+  it('reports which reports the signed-in user already upvoted (per-user, never another user\'s votes)', async () => {
+    db.reset();
+    seedReport('r1');
+    seedReport('r2');
+    await upvote('r1', 'token-alice');
+    await upvote('r2', 'token-bob');
+
+    const alice = await (await lookup(['r1', 'r2', '../bad'], 'token-alice')).json();
+    assert.deepEqual(alice.upvotedIds, ['r1']);
+    const bob = await (await lookup(['r1', 'r2'], 'token-bob')).json();
+    assert.deepEqual(bob.upvotedIds, ['r2']);
+
+    const tooMany = await lookup(
+      Array.from({ length: 101 }, (_, i) => `id${i}`),
+      'token-alice'
+    );
+    assert.equal(tooMany.status, 400);
+  });
+
+  it('validates input: bad IDs, non-boolean upvoted, missing/expired reports', async () => {
+    db.reset();
+    seedReport('r1');
+    seedReport('old', {
+      createdAt: new Date(nowMs - 31 * DAY_MS),
+      expiresAt: new Date(nowMs - DAY_MS),
+    });
+
+    assert.equal((await upvote('bad.id', 'token-alice')).status, 400);
+    assert.equal(
+      (await upvote('r1', 'token-alice', { upvoted: 'yes' })).status,
+      400
+    );
+    assert.equal((await upvote('missing', 'token-alice')).status, 404);
+    assert.equal((await upvote('old', 'token-alice')).status, 404);
+    assert.equal(storedCount('old'), 0);
+    assert.equal(voteDocs('old').size, 0);
+  });
+
+  it('never exposes voter identity on the public complaint document', async () => {
+    db.reset();
+    seedReport('r1');
+    await upvote('r1', 'token-alice');
+    const doc = db.collections.get('complaints').get('r1');
+    assert.equal(JSON.stringify(doc).includes('alice'), false);
+    assert.deepEqual(Object.keys(doc).sort().includes('upvoters'), false);
+  });
+
+  it('initializes upvoteCount to 0 on newly created reports', async () => {
+    db.reset();
+    const form = new FormData();
+    form.append('categories', JSON.stringify(['Water Outage']));
+    form.append('details', 'No running water since 5am.');
+    form.append('isAnonymous', 'true');
+    form.append('language', 'en');
+    const res = await fetch(`${baseUrl}/api/complaints`, {
+      method: 'POST',
+      body: form,
+    });
+    assert.equal(res.status, 201);
+    const [saved] = db.getSavedComplaints();
+    assert.equal(saved.upvoteCount, 0);
+  });
+
+  it('physically purges upvote records together with expired reports', async () => {
+    db.reset();
+    const now = new Date(nowMs);
+    seedReport('expired', {
+      createdAt: new Date(nowMs - (30 * DAY_MS + 60_000)),
+      expiresAt: new Date(nowMs - 60_000),
+      upvoteCount: 1,
+    });
+    db.seedDoc('complaints/expired/upvotes', 'alice', {
+      createdAt: new Date(nowMs - 31 * DAY_MS),
+    });
+    await purgeExpiredComplaints(db, { now });
+    assert.equal(db.getSavedComplaints().length, 0);
+    assert.equal(voteDocs('expired').size, 0);
+  });
+
+  it('ranks reports by traction: Most Upvoted and Trending (with newest tie-breaks)', () => {
+    const mk = (id, upvoteCount, ageHours) => ({
+      id,
+      upvoteCount,
+      createdAt: new Date(nowMs - ageHours * 3_600_000),
+    });
+    const items = [
+      mk('fresh-none', 0, 1),
+      mk('old-popular', 50, 24 * 25),
+      mk('fresh-popular', 20, 3),
+      mk('mid', 20, 48),
+      { id: 'legacy-no-field', createdAt: new Date(nowMs - 5 * 3_600_000) },
+    ];
+
+    assert.deepEqual(
+      sortComplaintsByTraction(items, 'mostUpvoted', nowMs).map((i) => i.id),
+      ['old-popular', 'fresh-popular', 'mid', 'fresh-none', 'legacy-no-field']
+    );
+    const trending = sortComplaintsByTraction(items, 'trending', nowMs).map(
+      (i) => i.id
+    );
+    assert.equal(trending[0], 'fresh-popular');
+    assert.ok(trending.indexOf('fresh-popular') < trending.indexOf('mid'));
+    assert.ok(trending.indexOf('mid') < trending.indexOf('fresh-none'));
+    assert.deepEqual(
+      sortComplaintsByTraction(items, 'newest', nowMs)[0].id,
+      'fresh-none'
+    );
+    assert.deepEqual(
+      sortComplaintsByTraction(items, 'oldest', nowMs)[0].id,
+      'old-popular'
+    );
+    // does not mutate input
+    assert.equal(items[0].id, 'fresh-none');
+    assert.ok(trendingScore(mk('x', 10, 1), nowMs) > trendingScore(mk('y', 10, 100), nowMs));
+  });
+
+  it('feeds upvote counts into the community report (most upvoted concerns first)', async () => {
+    const complaints = [
+      {
+        id: 'a',
+        categories: ['Water Outage'],
+        details: 'No running water on Rua Azul since morning.',
+        media: [],
+        upvoteCount: 0,
+        createdAt: new Date(nowMs - DAY_MS),
+        expiresAt: new Date(nowMs + 29 * DAY_MS),
+      },
+      {
+        id: 'b',
+        categories: ['Water Quality'],
+        details: 'Cloudy brown water with strong chlorine smell.',
+        media: [],
+        upvoteCount: 9,
+        createdAt: new Date(nowMs - 2 * DAY_MS),
+        expiresAt: new Date(nowMs + 28 * DAY_MS),
+      },
+    ];
+    const result = await generateCommunityReport({
+      complaints,
+      language: 'en',
+      timeframe: 'all',
+      userGeminiKey: null,
+      nowMs,
+    });
+    assert.equal(result.ok, true);
+    const observations = result.data.report.residentObservations.join(' ');
+    assert.ok(
+      observations.indexOf('Cloudy brown water') <
+        observations.indexOf('No running water'),
+      'upvoted report should be listed first'
+    );
   });
 });

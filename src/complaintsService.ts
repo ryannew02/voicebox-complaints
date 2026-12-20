@@ -31,6 +31,7 @@ import {
   type NewComplaintInput,
   type SupportedLanguage,
 } from './types';
+import { normalizeUpvoteCount } from '../tractionRanking.js';
 import { base64ChunksToBlobUrl, formatFileSize } from './utils/mediaUpload';
 
 const COMPLAINTS_COLLECTION = 'complaints';
@@ -203,6 +204,7 @@ export function subscribeToComplaints(
               ? data.authorName
               : 'Anonymous',
           isAnonymous: Boolean(data.isAnonymous),
+          upvoteCount: normalizeUpvoteCount(data.upvoteCount),
           createdAt,
           expiresAt,
         });
@@ -383,6 +385,86 @@ export async function createComplaint(
 
     xhr.send(formData);
   });
+}
+
+export interface UpvoteResult {
+  id: string;
+  upvoted: boolean;
+  upvoteCount: number;
+}
+
+async function buildSignedInHeaders(): Promise<Record<string, string>> {
+  const [idToken, appCheckToken] = await Promise.all([
+    getSignedInUserIdToken(),
+    getAppCheckToken(),
+  ]);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${idToken}`,
+  };
+  if (appCheckToken) {
+    headers['X-Firebase-AppCheck'] = appCheckToken;
+  }
+  return headers;
+}
+
+/**
+ * Sets (or toggles, when `desired` is omitted) the signed-in user's upvote on a report.
+ * Passing an explicit `desired` makes the call idempotent, so rapid double-clicks and
+ * retries can never double-count.
+ */
+export async function setComplaintUpvote(
+  complaintId: string,
+  desired?: boolean
+): Promise<UpvoteResult> {
+  const headers = await buildSignedInHeaders();
+  const res = await fetch(
+    `/api/complaints/${encodeURIComponent(complaintId)}/upvote`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(desired === undefined ? {} : { upvoted: desired }),
+    }
+  );
+  const data = (await res.json().catch(() => ({}))) as Partial<UpvoteResult> & {
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : `Could not update upvote (HTTP ${res.status}).`
+    );
+  }
+  return {
+    id: typeof data.id === 'string' ? data.id : complaintId,
+    upvoted: Boolean(data.upvoted),
+    upvoteCount: normalizeUpvoteCount(data.upvoteCount),
+  };
+}
+
+/** Returns which of the given report IDs the signed-in user has already upvoted. */
+export async function fetchMyUpvotedIds(ids: string[]): Promise<string[]> {
+  const unique = Array.from(new Set(ids)).slice(0, 100);
+  if (unique.length === 0) return [];
+  const headers = await buildSignedInHeaders();
+  const res = await fetch('/api/upvotes/lookup', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ ids: unique }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    upvotedIds?: unknown;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(
+      typeof data.error === 'string' ? data.error : 'Could not load your upvotes.'
+    );
+  }
+  return Array.isArray(data.upvotedIds)
+    ? data.upvotedIds.filter((id): id is string => typeof id === 'string')
+    : [];
 }
 
 export async function generateCommunitySummaryReport(

@@ -31,6 +31,14 @@ const __dirname = path.dirname(__filename);
 const COMPLAINTS_COLLECTION = 'complaints';
 const MEDIA_CHUNKS_SUBCOLLECTION = 'mediaChunks';
 const LEGACY_OWNERS_COLLECTION = 'complaintOwners';
+// Server-only: complaints/{id}/upvotes/{uid}. Never readable by clients (default-deny rules),
+// so voters cannot be correlated across posts from public data.
+const UPVOTES_SUBCOLLECTION = 'upvotes';
+const COMPLAINT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const MAX_UPVOTE_LOOKUP_IDS = 100;
+
+const UPVOTE_RATE_LIMIT_MAX = 120;
+const UPVOTE_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 const CHUNK_CHAR_SIZE = 500_000;
 
@@ -90,6 +98,12 @@ export async function purgeExpiredComplaints(
 
     for (const chunkDoc of chunksSnap.docs) {
       refsToDelete.push(chunkDoc.ref);
+    }
+    const upvotesSnap = await complaintRef
+      .collection(UPVOTES_SUBCOLLECTION)
+      .get();
+    for (const voteDoc of upvotesSnap.docs) {
+      refsToDelete.push(voteDoc.ref);
     }
     refsToDelete.push(
       adminDb.collection(LEGACY_OWNERS_COLLECTION).doc(docSnap.id)
@@ -204,6 +218,10 @@ export function createApp({
     REPORT_RATE_LIMIT_WINDOW_MS
   );
   const voiceDecodeLimiter = createSlidingWindowLimiter(25, 60 * 60 * 1000);
+  const upvoteLimiter = createSlidingWindowLimiter(
+    UPVOTE_RATE_LIMIT_MAX,
+    UPVOTE_RATE_LIMIT_WINDOW_MS
+  );
   const reportCache = new Map();
 
   let lastPurgeAttemptMs = 0;
@@ -282,7 +300,7 @@ export function createApp({
       const provider = decoded.firebase?.sign_in_provider;
       if (!decoded.uid || provider === 'anonymous') {
         return res.status(401).json({
-          error: 'Please sign in with Google to unlock voice recording and community reports.',
+          error: 'Please sign in with Google to use this feature.',
         });
       }
       req.signedInUid = decoded.uid;
@@ -473,6 +491,10 @@ export function createApp({
                   ? data.body
                   : '',
             media: Array.isArray(data.media) ? data.media : [],
+            upvoteCount:
+              typeof data.upvoteCount === 'number' && data.upvoteCount > 0
+                ? Math.floor(data.upvoteCount)
+                : 0,
             createdAt: parseFirestoreDate(data.createdAt),
             expiresAt: parseFirestoreDate(data.expiresAt),
           };
@@ -519,6 +541,152 @@ export function createApp({
         return res.status(500).json({
           error:
             'Could not generate the community report right now. Please try again.',
+        });
+      }
+    }
+  );
+
+  // Toggle (or explicitly set) the signed-in user's upvote on a report.
+  // One vote per user per report is enforced by using the voter's uid as the
+  // document ID of complaints/{id}/upvotes/{uid} inside a Firestore transaction.
+  // Body: optional { upvoted: boolean } for idempotent set; omit to toggle.
+  app.post(
+    '/api/complaints/:id/upvote',
+    verifyAppCheckMiddleware,
+    requireSignedInUserMiddleware,
+    async (req, res) => {
+      const complaintId = String(req.params.id || '');
+      if (!COMPLAINT_ID_PATTERN.test(complaintId)) {
+        return res.status(400).json({ error: 'Invalid report ID.' });
+      }
+
+      const desired = req.body?.upvoted;
+      if (desired !== undefined && typeof desired !== 'boolean') {
+        return res
+          .status(400)
+          .json({ error: '"upvoted" must be true or false when provided.' });
+      }
+
+      const uid = req.signedInUid;
+      const limitRes = upvoteLimiter.consume(uid);
+      if (!limitRes.allowed) {
+        res.setHeader('Retry-After', String(limitRes.retryAfterSec));
+        return res.status(429).json({
+          error: 'You are upvoting too quickly. Please wait a moment and try again.',
+        });
+      }
+
+      const nowDate = nowFn();
+      const complaintRef = adminDb
+        .collection(COMPLAINTS_COLLECTION)
+        .doc(complaintId);
+      const voteRef = complaintRef.collection(UPVOTES_SUBCOLLECTION).doc(uid);
+
+      try {
+        const outcome = await adminDb.runTransaction(async (tx) => {
+          const complaintSnap = await tx.get(complaintRef);
+          if (!complaintSnap.exists) return { notFound: true };
+
+          const data = complaintSnap.data() || {};
+          const createdAt = parseFirestoreDate(data.createdAt);
+          if (
+            !createdAt ||
+            createdAt.getTime() < nowDate.getTime() - REPORT_RETENTION_MS
+          ) {
+            return { notFound: true };
+          }
+
+          const voteSnap = await tx.get(voteRef);
+          const hadVote = voteSnap.exists;
+          const wantVote = typeof desired === 'boolean' ? desired : !hadVote;
+          let count =
+            typeof data.upvoteCount === 'number' && data.upvoteCount > 0
+              ? Math.floor(data.upvoteCount)
+              : 0;
+
+          if (wantVote && !hadVote) {
+            count += 1;
+            tx.set(voteRef, {
+              createdAt: Timestamp.fromDate(nowDate),
+              expiresAt:
+                data.expiresAt ??
+                Timestamp.fromDate(
+                  new Date(createdAt.getTime() + REPORT_RETENTION_MS)
+                ),
+            });
+            tx.update(complaintRef, { upvoteCount: count });
+          } else if (!wantVote && hadVote) {
+            count = Math.max(0, count - 1);
+            tx.delete(voteRef);
+            tx.update(complaintRef, { upvoteCount: count });
+          }
+
+          return { upvoted: wantVote, upvoteCount: count };
+        });
+
+        if (outcome.notFound) {
+          upvoteLimiter.release(uid, limitRes.token);
+          return res.status(404).json({
+            error: 'This report is no longer available.',
+          });
+        }
+
+        reportCache.clear();
+        return res.status(200).json({
+          id: complaintId,
+          upvoted: outcome.upvoted,
+          upvoteCount: outcome.upvoteCount,
+        });
+      } catch (err) {
+        console.error('Failed to toggle upvote:', err);
+        upvoteLimiter.release(uid, limitRes.token);
+        return res.status(500).json({
+          error: 'Could not update your upvote right now. Please try again.',
+        });
+      }
+    }
+  );
+
+  // Which of these reports has the signed-in user already upvoted?
+  // Body: { ids: string[] } (max 100). Returns { upvotedIds: string[] }.
+  app.post(
+    '/api/upvotes/lookup',
+    verifyAppCheckMiddleware,
+    requireSignedInUserMiddleware,
+    async (req, res) => {
+      const rawIds = req.body?.ids;
+      if (!Array.isArray(rawIds) || rawIds.length > MAX_UPVOTE_LOOKUP_IDS) {
+        return res.status(400).json({
+          error: `Provide up to ${MAX_UPVOTE_LOOKUP_IDS} report IDs.`,
+        });
+      }
+      const ids = Array.from(
+        new Set(
+          rawIds.filter(
+            (id) => typeof id === 'string' && COMPLAINT_ID_PATTERN.test(id)
+          )
+        )
+      );
+
+      try {
+        const results = await Promise.all(
+          ids.map(async (id) => {
+            const snap = await adminDb
+              .collection(COMPLAINTS_COLLECTION)
+              .doc(id)
+              .collection(UPVOTES_SUBCOLLECTION)
+              .doc(req.signedInUid)
+              .get();
+            return snap.exists ? id : null;
+          })
+        );
+        return res.status(200).json({
+          upvotedIds: results.filter((id) => id !== null),
+        });
+      } catch (err) {
+        console.error('Failed to look up upvotes:', err);
+        return res.status(500).json({
+          error: 'Could not load your upvotes right now.',
         });
       }
     }
@@ -669,6 +837,7 @@ export function createApp({
           media: preparedMedia.map((m) => m.meta),
           authorName,
           isAnonymous,
+          upvoteCount: 0,
           createdAt: createdAtTimestamp,
           expiresAt: expiresAtTimestamp,
         });

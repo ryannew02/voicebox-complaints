@@ -8,6 +8,7 @@ rules_version = '2';
 //     - media: list<map> (0..4 attachment metadata items: id, kind, mimeType, fileName, sizeBytes, chunkCount)
 //     - authorName: string (1..60 chars; "Anonymous" when isAnonymous == true; never email/PII)
 //     - isAnonymous: bool
+//     - upvoteCount: int (>= 0; public tally only, written exclusively by server.js transactions)
 //     - createdAt: timestamp
 //     - expiresAt: timestamp (createdAt + 30 days; native Firestore TTL policy + server cleanup job)
 //
@@ -19,6 +20,10 @@ rules_version = '2';
 //     - data: string (base64 payload chunk, 1..600000 chars)
 //     - createdAt: timestamp
 //     - expiresAt: timestamp (createdAt + 30 days; native Firestore TTL policy + server cleanup job)
+//
+//   Subcollection: complaints/{complaintId}/upvotes/{uid} (SERVER-ONLY; doc ID is the voter's uid)
+//   Fields: createdAt: timestamp, expiresAt: timestamp (TTL). Never readable by clients so
+//   voters cannot be correlated across reports.
 //
 // Access Matrix:
 //   Collection: complaints
@@ -42,6 +47,11 @@ service cloud.firestore {
       // honeypot/App Check verification, 4-category scope filtering, and magic-byte media validation.
       // Client updates and manual deletes are disabled; reports expire automatically after 30 days.
       allow create, update, delete: if false;
+
+      // Voter records are private: only server.js (Admin SDK) reads/writes them.
+      match /upvotes/{voterId} {
+        allow read, write: if false;
+      }
 
       match /mediaChunks/{chunkId} {
         // Public media attachments for the public complaints board; no PII or ownerId stored.
