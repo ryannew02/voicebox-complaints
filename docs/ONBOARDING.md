@@ -111,6 +111,7 @@ All environment variables are **optional** for basic local startup, though sever
 | **Submit complaint form, infographic cards & 30-day retention confirmation** | `src/components/SubmitComplaintPage.tsx`, `src/components/WaterCategoryCard.tsx` |
 | **Voice recorder (Web Speech API, Google Sign-In gated)** | `src/components/VoiceComplaintRecorder.tsx` |
 | **Public complaints board, multiselect filters, upvote button & 30-day expiry badges** | `src/components/ComplaintsBoardPage.tsx` |
+| **WhatsApp intake bot & webhook (`/webhooks/whatsapp`)** | `whatsappBot.js`, `server.js`, [docs/WHATSAPP_SETUP.md](WHATSAPP_SETUP.md) |
 | **Upvote API (`POST /api/complaints/:id/upvote`, `POST /api/upvotes/lookup`) & traction sorting (Trending / Most upvoted)** | `server.js`, `tractionRanking.js`, `src/complaintsService.ts` |
 | **Lazy photo/video chunk assembly & lightbox modal** | `src/components/ComplaintMediaGallery.tsx` |
 | **Community Report page (Google Sign-In gated, Copy & Print/PDF)** | `src/components/CommunityReportPage.tsx` |

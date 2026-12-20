@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { after, before, describe, it } from 'node:test';
+import crypto from 'node:crypto';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import {
   ALLOWED_CATEGORIES,
   ALLOWED_CATEGORY_LIST,
@@ -1254,6 +1255,360 @@ describe('4. Upvotes: auth, toggle, one-vote-per-user, sorting, retention', () =
       observations.indexOf('Cloudy brown water') <
         observations.indexOf('No running water'),
       'upvoted report should be listed first'
+    );
+  });
+});
+
+describe('5. WhatsApp intake bot (Meta Cloud API webhook)', () => {
+  const APP_SECRET = 'test-app-secret';
+  const VERIFY_TOKEN = 'test-verify-token';
+  const nowMs5 = Date.parse('2026-12-20T12:00:00.000Z');
+  let PHONE = '5511987654321';
+  let phoneSeq = 0;
+  const tinyGif = Buffer.from(
+    '47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b',
+    'hex'
+  );
+
+  let db;
+  let server;
+  let baseUrl;
+  let bot;
+  let sent;
+  let mediaFixtures;
+  let counter = 0;
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/messages')) {
+      sent.push({
+        to: JSON.parse(init.body).to,
+        body: JSON.parse(init.body),
+        auth: init.headers?.Authorization,
+      });
+      return new Response('{}', { status: 200 });
+    }
+    const metaMatch = /graph\.facebook\.com\/v[\d.]+\/(media-[a-z0-9-]+)$/.exec(u);
+    if (metaMatch) {
+      const fx = mediaFixtures[metaMatch[1]];
+      return new Response(
+        JSON.stringify({
+          url: fx.url ?? `https://lookaside.fbsbx.com/${metaMatch[1]}`,
+          mime_type: fx.mime,
+          file_size: fx.buffer.length,
+        }),
+        { status: 200 }
+      );
+    }
+    const dl = Object.entries(mediaFixtures).find(([id]) => u.endsWith(id));
+    if (dl) return new Response(dl[1].buffer, { status: 200 });
+    return new Response('not found', { status: 404 });
+  };
+
+  function sign(raw) {
+    return (
+      'sha256=' +
+      crypto.createHmac('sha256', APP_SECRET).update(raw).digest('hex')
+    );
+  }
+
+  function inbound(message) {
+    return {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                messages: [
+                  { id: `wamid.${++counter}`, from: PHONE, ...message },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  const sendText = (text, from) =>
+    bot.processPayload(
+      from
+        ? {
+            ...inbound({ type: 'text', text: { body: text } }),
+            entry: [
+              {
+                changes: [
+                  {
+                    value: {
+                      messages: [
+                        {
+                          id: `wamid.${++counter}`,
+                          from,
+                          type: 'text',
+                          text: { body: text },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          }
+        : inbound({ type: 'text', text: { body: text } })
+    );
+  const sendReply = (id) =>
+    bot.processPayload(
+      inbound({
+        type: 'interactive',
+        interactive: { type: 'button_reply', button_reply: { id, title: id } },
+      })
+    );
+  const sendMedia = (type, mediaId) =>
+    bot.processPayload(inbound({ type, [type]: { id: mediaId } }));
+  const lastBody = () => {
+    const m = sent[sent.length - 1]?.body;
+    return (
+      m?.text?.body ||
+      m?.interactive?.body?.text ||
+      ''
+    );
+  };
+
+  async function startReport(category = 'cat:0', lang = 'lang:en') {
+    await sendText('hi');
+    await sendReply(lang);
+    await sendReply(category);
+  }
+
+  before(async () => {
+    db = createInMemoryFirestore();
+    const app = createApp({
+      adminDb: db,
+      adminAuth: { async verifyIdToken() { throw new Error('n/a'); } },
+      adminAppCheck: { async verifyToken() { return {}; } },
+      nowFn: () => new Date(nowMs5),
+      purgeIntervalMs: 0,
+      whatsappConfig: {
+        verifyToken: VERIFY_TOKEN,
+        appSecret: APP_SECRET,
+        accessToken: 'test-access-token',
+        phoneNumberId: '1234567890',
+      },
+      fetchImpl: mockFetch,
+    });
+    bot = app.locals.whatsappBot;
+    await new Promise((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  beforeEach(() => {
+    // Fresh sender per test so per-number rate limits/sessions don't leak between tests.
+    PHONE = `551198765${String(++phoneSeq).padStart(4, '0')}`;
+    db.reset();
+    sent = [];
+    mediaFixtures = {};
+  });
+
+  it('answers Meta webhook verification only for the correct verify token', async () => {
+    const ok = await fetch(
+      `${baseUrl}/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=${VERIFY_TOKEN}&hub.challenge=12345`
+    );
+    assert.equal(ok.status, 200);
+    assert.equal(await ok.text(), '12345');
+
+    const bad = await fetch(
+      `${baseUrl}/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=nope&hub.challenge=12345`
+    );
+    assert.equal(bad.status, 403);
+  });
+
+  it('rejects unsigned or wrongly signed webhook POSTs and accepts correctly signed ones', async () => {
+    const raw = JSON.stringify({ object: 'whatsapp_business_account', entry: [] });
+    const headers = { 'Content-Type': 'application/json' };
+
+    const none = await fetch(`${baseUrl}/webhooks/whatsapp`, {
+      method: 'POST',
+      headers,
+      body: raw,
+    });
+    assert.equal(none.status, 401);
+
+    const wrong = await fetch(`${baseUrl}/webhooks/whatsapp`, {
+      method: 'POST',
+      headers: { ...headers, 'X-Hub-Signature-256': 'sha256=' + 'a'.repeat(64) },
+      body: raw,
+    });
+    assert.equal(wrong.status, 401);
+
+    const good = await fetch(`${baseUrl}/webhooks/whatsapp`, {
+      method: 'POST',
+      headers: { ...headers, 'X-Hub-Signature-256': sign(raw) },
+      body: raw,
+    });
+    assert.equal(good.status, 200);
+  });
+
+  it('is disabled (404) when WhatsApp env configuration is missing', async () => {
+    const app = createApp({
+      adminDb: db,
+      adminAuth: {},
+      adminAppCheck: {},
+      purgeIntervalMs: 0,
+      whatsappConfig: { verifyToken: '', appSecret: '', accessToken: '', phoneNumberId: '' },
+    });
+    const s = await new Promise((resolve) => {
+      const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
+    });
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${s.address().port}/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=&hub.challenge=1`
+      );
+      assert.equal(res.status, 404);
+    } finally {
+      await new Promise((resolve) => s.close(resolve));
+    }
+  });
+
+  it('walks language → category → details → send and saves an anonymous report with no phone number', async () => {
+    await sendText('hello');
+    assert.equal(sent.at(-1).body.interactive.type, 'button');
+    assert.equal(sent.at(-1).auth, 'Bearer test-access-token');
+
+    await sendReply('lang:pt');
+    const list = sent.at(-1).body.interactive;
+    assert.equal(list.type, 'list');
+    assert.equal(list.action.sections[0].rows.length, 4);
+    assert.ok(list.action.sections[0].rows.every((r) => r.title.length <= 24));
+
+    await sendReply('cat:0');
+    await sendText('Estamos sem água desde ontem na Rua Azul.');
+    await sendReply('act:send');
+
+    const saved = db.getSavedComplaints();
+    assert.equal(saved.length, 1);
+    assert.deepEqual(saved[0].categories, ['Water Outage']);
+    assert.equal(saved[0].details, 'Estamos sem água desde ontem na Rua Azul.');
+    assert.equal(saved[0].isAnonymous, true);
+    assert.equal(saved[0].authorName, 'Anonymous');
+    assert.equal(saved[0].upvoteCount, 0);
+    assert.equal(
+      new Date(saved[0].expiresAt.toDate?.() ?? saved[0].expiresAt).getTime(),
+      nowMs5 + REPORT_RETENTION_MS
+    );
+    assert.equal(JSON.stringify(saved[0]).includes(PHONE), false);
+    assert.match(lastBody(), /30 dias/);
+    assert.match(lastBody(), /Sua voz, Sua comunidade\./);
+    assert.equal(bot._sessionCount(), 0);
+  });
+
+  it('maps each of the 4 menu rows to the 4 supported categories', async () => {
+    const expected = [
+      'Water Outage',
+      'Low Water Pressure',
+      'Water Quality',
+      'Other Water Issue',
+    ];
+    const details = [
+      'No water since this morning.',
+      'The water pressure is very low in the shower.',
+      'Brown cloudy water with a chlorine smell.',
+      'Air in the water pipes of the kitchen tap.',
+    ];
+    for (let i = 0; i < 4; i++) {
+      await startReport(`cat:${i}`);
+      await sendText(details[i]);
+      await sendReply('act:send');
+      // new phone numbers are not needed: rate limit is 5/hr, 4 used.
+    }
+    const saved = db.getSavedComplaints().map((c) => c.categories[0]).sort();
+    assert.deepEqual(saved, [...expected].sort());
+  });
+
+  it('discards out-of-scope text with the short water-only notice and never saves it', async () => {
+    await startReport('cat:1');
+    await sendText('my tire pressure is low');
+    await sendReply('act:send');
+    assert.equal(db.getSavedComplaints().length, 0);
+    assert.equal(lastBody(), formatOutOfScopeMessage('en'));
+  });
+
+  it('downloads, validates and saves photos; rejects fake files and untrusted media hosts', async () => {
+    mediaFixtures['media-good'] = { mime: 'image/gif', buffer: tinyGif };
+    mediaFixtures['media-fake'] = {
+      mime: 'image/png',
+      buffer: Buffer.from('definitely not a png'),
+    };
+    mediaFixtures['media-evil'] = {
+      mime: 'image/gif',
+      buffer: tinyGif,
+      url: 'https://evil.example.com/steal',
+    };
+
+    await startReport('cat:2');
+    await sendMedia('image', 'media-fake');
+    assert.match(lastBody(), /could not be added/);
+    await sendMedia('image', 'media-evil');
+    assert.match(lastBody(), /could not be added/);
+    await sendMedia('image', 'media-good');
+    assert.match(lastBody(), /Attachment added/);
+    await sendText('Water looks brown and cloudy.');
+    await sendReply('act:send');
+
+    const [saved] = db.getSavedComplaints();
+    assert.equal(saved.media.length, 1);
+    assert.equal(saved.media[0].mimeType, 'image/gif');
+    const chunks = db.collections.get(`complaints/${db.getSavedComplaints()[0].id}/mediaChunks`);
+    assert.equal(chunks.size, 1);
+    assert.equal(
+      sent.some((m) => JSON.stringify(m.body).includes('evil.example')),
+      false
+    );
+  });
+
+  it('politely declines voice notes and other unsupported message types', async () => {
+    await startReport('cat:0');
+    await bot.processPayload(inbound({ type: 'audio', audio: { id: 'media-voice' } }));
+    assert.match(lastBody(), /Voice notes/);
+    assert.equal(db.getSavedComplaints().length, 0);
+  });
+
+  it('supports cancel, restart keywords, and ignores duplicate webhook deliveries', async () => {
+    await startReport('cat:0');
+    await sendText('No water at all.');
+    await sendReply('act:cancel');
+    assert.match(lastBody(), /Cancelled/);
+    assert.equal(db.getSavedComplaints().length, 0);
+
+    // duplicate delivery of the same message id is processed once
+    const dup = inbound({ type: 'text', text: { body: 'hi' } });
+    sent = [];
+    await bot.processPayload(dup);
+    await bot.processPayload(dup);
+    assert.equal(sent.length, 1);
+  });
+
+  it('rate-limits to 5 reports per hour per sender without storing the number', async () => {
+    const results = [];
+    for (let i = 0; i < 6; i++) {
+      await startReport('cat:0');
+      await sendText(`No water since morning, attempt ${i}.`);
+      await sendReply('act:send');
+      results.push(lastBody());
+    }
+    assert.equal(db.getSavedComplaints().length, 5);
+    assert.match(results[5], /limit of 5 reports per hour/);
+    assert.equal(
+      JSON.stringify([...db.collections.entries()].map(([k, v]) => [k, [...v.values()]])).includes(PHONE),
+      false
     );
   });
 });

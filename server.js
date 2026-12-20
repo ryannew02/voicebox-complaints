@@ -24,6 +24,10 @@ import {
   validateUserGeminiKey,
 } from './serverSecurity.js';
 import { decodeVoiceComplaint } from './voiceDecoder.js';
+import {
+  createWhatsAppBot,
+  readWhatsAppConfigFromEnv,
+} from './whatsappBot.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -126,6 +130,61 @@ export async function purgeExpiredComplaints(
   };
 }
 
+export function prepareMediaFile(file, runningBytes = 0) {
+  const mimeType = file.mimetype;
+  const isImage = ALLOWED_IMAGE_MIMES.has(mimeType);
+  const isVideo = ALLOWED_VIDEO_MIMES.has(mimeType);
+
+  if (!isImage && !isVideo) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unsupported file type "${mimeType}". Only JPG, PNG, WebP, GIF images and MP4, WebM, MOV videos are allowed.`,
+    };
+  }
+  if (!file.buffer || file.buffer.length === 0) {
+    return { ok: false, status: 400, error: 'Empty media file uploaded.' };
+  }
+  const totalBytes = runningBytes + file.buffer.length;
+  if (totalBytes > MAX_TOTAL_MEDIA_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: 'Total media attachments exceed the 10 MB limit per post.',
+    };
+  }
+  if (!matchesMagicBytes(file.buffer, mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `File "${sanitizeFileName(file.originalname)}" does not match its declared ${mimeType} format.`,
+    };
+  }
+
+  const mediaId = crypto.randomBytes(10).toString('hex');
+  const base64 = file.buffer.toString('base64');
+  const chunks = [];
+  for (let i = 0; i < base64.length; i += CHUNK_CHAR_SIZE) {
+    chunks.push(base64.slice(i, i + CHUNK_CHAR_SIZE));
+  }
+
+  return {
+    ok: true,
+    totalBytes,
+    item: {
+      meta: {
+        id: mediaId,
+        kind: isImage ? 'image' : 'video',
+        mimeType,
+        fileName: sanitizeFileName(file.originalname),
+        sizeBytes: file.buffer.length,
+        chunkCount: chunks.length,
+      },
+      chunks,
+    },
+  };
+}
+
 function createSlidingWindowLimiter(maxRequests, windowMs) {
   const store = new Map();
 
@@ -206,6 +265,8 @@ export function createApp({
   purgeIntervalMs = DEFAULT_PURGE_INTERVAL_MS,
   purgeThrottleMs = DEFAULT_PURGE_THROTTLE_MS,
   distDir = path.join(__dirname, 'dist'),
+  whatsappConfig = readWhatsAppConfigFromEnv(),
+  fetchImpl = globalThis.fetch,
 } = {}) {
   const APP_CHECK_ENFORCED = Boolean(appCheckEnforced);
 
@@ -254,6 +315,75 @@ export function createApp({
       triggerBackgroundPurge();
     }, purgeIntervalMs);
     retentionTimer.unref();
+  }
+
+  /**
+   * Writes the public complaint doc (+ mediaChunks) with the 30-day expiry.
+   * Rolls back partial writes and rethrows on failure.
+   */
+  async function persistComplaint({
+    nowDate,
+    categories,
+    details,
+    isAnonymous,
+    authorName,
+    preparedMedia,
+  }) {
+    const expiresAtDate = new Date(nowDate.getTime() + REPORT_RETENTION_MS);
+    const complaintRef = adminDb.collection(COMPLAINTS_COLLECTION).doc();
+    const complaintId = complaintRef.id;
+    const createdAtTimestamp = Timestamp.fromDate(nowDate);
+    const expiresAtTimestamp = Timestamp.fromDate(expiresAtDate);
+    const writtenChunkRefs = [];
+
+    try {
+      const initBatch = adminDb.batch();
+      initBatch.set(complaintRef, {
+        categories,
+        details,
+        media: preparedMedia.map((m) => m.meta),
+        authorName,
+        isAnonymous,
+        upvoteCount: 0,
+        createdAt: createdAtTimestamp,
+        expiresAt: expiresAtTimestamp,
+      });
+      await initBatch.commit();
+
+      const allChunks = [];
+      for (const item of preparedMedia) {
+        item.chunks.forEach((chunkData, chunkIndex) => {
+          allChunks.push({ mediaId: item.meta.id, chunkIndex, data: chunkData });
+        });
+      }
+
+      const CHUNKS_PER_BATCH = 5;
+      for (let i = 0; i < allChunks.length; i += CHUNKS_PER_BATCH) {
+        const batch = adminDb.batch();
+        for (const chunk of allChunks.slice(i, i + CHUNKS_PER_BATCH)) {
+          const chunkRef = complaintRef
+            .collection(MEDIA_CHUNKS_SUBCOLLECTION)
+            .doc(`${chunk.mediaId}_${chunk.chunkIndex}`);
+          batch.set(chunkRef, {
+            complaintId,
+            mediaId: chunk.mediaId,
+            chunkIndex: chunk.chunkIndex,
+            data: chunk.data,
+            createdAt: createdAtTimestamp,
+            expiresAt: expiresAtTimestamp,
+          });
+          writtenChunkRefs.push(chunkRef);
+        }
+        await batch.commit();
+      }
+      return { id: complaintId, expiresAtDate };
+    } catch (err) {
+      for (const ref of writtenChunkRefs) {
+        await ref.delete().catch(() => undefined);
+      }
+      await complaintRef.delete().catch(() => undefined);
+      throw err;
+    }
   }
 
   async function verifyAppCheckMiddleware(req, res, next) {
@@ -354,7 +484,28 @@ export function createApp({
     next();
   });
 
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({
+      limit: '64kb',
+      // Keep the exact bytes for WhatsApp webhook signature verification.
+      verify: (req, _res, buf) => {
+        req.rawBody = buf;
+      },
+    }));
+
+  // WhatsApp Cloud API intake (disabled with 404 unless all WHATSAPP_* env vars are set).
+  const whatsappBot = createWhatsAppBot({
+    config: whatsappConfig,
+    fetchImpl,
+    nowFn,
+    prepareMediaFile,
+    persistComplaint,
+    onSaved: () => {
+      reportCache.clear();
+      triggerBackgroundPurge();
+    },
+  });
+  app.get('/webhooks/whatsapp', whatsappBot.verifyHandler);
+  app.post('/webhooks/whatsapp', whatsappBot.webhookHandler);
 
   app.get('/healthz', (_req, res) => {
     res.status(200).json({
@@ -362,6 +513,7 @@ export function createApp({
       brand: 'OndaClara',
       appCheckEnforced: APP_CHECK_ENFORCED,
       retentionDays: REPORT_RETENTION_DAYS,
+      whatsappEnabled: whatsappBot.enabled,
     });
   });
 
@@ -765,51 +917,12 @@ export function createApp({
       const preparedMedia = [];
 
       for (const file of uploadedFiles) {
-        const mimeType = file.mimetype;
-        const isImage = ALLOWED_IMAGE_MIMES.has(mimeType);
-        const isVideo = ALLOWED_VIDEO_MIMES.has(mimeType);
-
-        if (!isImage && !isVideo) {
-          return res.status(400).json({
-            error: `Unsupported file type "${mimeType}". Only JPG, PNG, WebP, GIF images and MP4, WebM, MOV videos are allowed.`,
-          });
+        const prepared = prepareMediaFile(file, totalMediaBytes);
+        if (!prepared.ok) {
+          return res.status(prepared.status).json({ error: prepared.error });
         }
-
-        if (!file.buffer || file.buffer.length === 0) {
-          return res.status(400).json({ error: 'Empty media file uploaded.' });
-        }
-
-        totalMediaBytes += file.buffer.length;
-        if (totalMediaBytes > MAX_TOTAL_MEDIA_BYTES) {
-          return res.status(413).json({
-            error: 'Total media attachments exceed the 10 MB limit per post.',
-          });
-        }
-
-        if (!matchesMagicBytes(file.buffer, mimeType)) {
-          return res.status(400).json({
-            error: `File "${sanitizeFileName(file.originalname)}" does not match its declared ${mimeType} format.`,
-          });
-        }
-
-        const mediaId = crypto.randomBytes(10).toString('hex');
-        const base64 = file.buffer.toString('base64');
-        const chunks = [];
-        for (let i = 0; i < base64.length; i += CHUNK_CHAR_SIZE) {
-          chunks.push(base64.slice(i, i + CHUNK_CHAR_SIZE));
-        }
-
-        preparedMedia.push({
-          meta: {
-            id: mediaId,
-            kind: isImage ? 'image' : 'video',
-            mimeType,
-            fileName: sanitizeFileName(file.originalname),
-            sizeBytes: file.buffer.length,
-            chunkCount: chunks.length,
-          },
-          chunks,
-        });
+        totalMediaBytes = prepared.totalBytes;
+        preparedMedia.push(prepared.item);
       }
 
       // 5. Atomically reserve rate-limit slot before async Firestore writes
@@ -822,78 +935,27 @@ export function createApp({
         });
       }
 
-      // 6. Persist public complaint (no ownerId, no delete code) + mediaChunks with 30-day TTL timestamp
-      const complaintRef = adminDb.collection(COMPLAINTS_COLLECTION).doc();
-      const complaintId = complaintRef.id;
-      const createdAtTimestamp = Timestamp.fromDate(nowDate);
-      const expiresAtTimestamp = Timestamp.fromDate(expiresAtDate);
-
-      const writtenChunkRefs = [];
+      // 6. Persist public complaint (no ownerId) + mediaChunks with 30-day TTL timestamp
       try {
-        const initBatch = adminDb.batch();
-        initBatch.set(complaintRef, {
+        const saved = await persistComplaint({
+          nowDate,
           categories,
           details,
-          media: preparedMedia.map((m) => m.meta),
-          authorName,
           isAnonymous,
-          upvoteCount: 0,
-          createdAt: createdAtTimestamp,
-          expiresAt: expiresAtTimestamp,
+          authorName,
+          preparedMedia,
         });
-        await initBatch.commit();
-
-        const allChunks = [];
-        for (const item of preparedMedia) {
-          item.chunks.forEach((chunkData, chunkIndex) => {
-            allChunks.push({
-              mediaId: item.meta.id,
-              chunkIndex,
-              data: chunkData,
-            });
-          });
-        }
-
-        const CHUNKS_PER_BATCH = 5;
-        for (let i = 0; i < allChunks.length; i += CHUNKS_PER_BATCH) {
-          const slice = allChunks.slice(i, i + CHUNKS_PER_BATCH);
-          const batch = adminDb.batch();
-          for (const chunk of slice) {
-            const chunkRef = complaintRef
-              .collection(MEDIA_CHUNKS_SUBCOLLECTION)
-              .doc(`${chunk.mediaId}_${chunk.chunkIndex}`);
-            batch.set(chunkRef, {
-              complaintId,
-              mediaId: chunk.mediaId,
-              chunkIndex: chunk.chunkIndex,
-              data: chunk.data,
-              createdAt: createdAtTimestamp,
-              expiresAt: expiresAtTimestamp,
-            });
-            writtenChunkRefs.push(chunkRef);
-          }
-          await batch.commit();
-        }
-
         reportCache.clear();
         triggerBackgroundPurge();
 
         return res.status(201).json({
-          id: complaintId,
-          expiresAt: expiresAtDate.toISOString(),
+          id: saved.id,
+          expiresAt: saved.expiresAtDate.toISOString(),
           retentionDays: REPORT_RETENTION_DAYS,
         });
       } catch (err) {
         console.error('Failed to persist complaint:', err);
         createPostLimiter.release(clientIp, rateReservation.token);
-        try {
-          for (const ref of writtenChunkRefs) {
-            await ref.delete().catch(() => undefined);
-          }
-          await complaintRef.delete().catch(() => undefined);
-        } catch {
-          // Ignore rollback errors
-        }
         return res.status(500).json({
           error: 'Could not save your complaint right now. Please try again.',
         });
@@ -919,6 +981,7 @@ export function createApp({
     res.sendFile(path.join(distDir, 'index.html'));
   });
 
+  app.locals.whatsappBot = whatsappBot;
   return app;
 }
 
