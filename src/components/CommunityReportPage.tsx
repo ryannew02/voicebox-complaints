@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { generateCommunitySummaryReport } from '../complaintsService';
 import { type SignInResult } from '../firebase';
 import {
@@ -12,6 +12,7 @@ import {
   type CommunityReportSummary,
   type SupportedLanguage,
 } from '../types';
+import { shareCommunityReportToInstagram } from '../utils/instagramStoryCard';
 
 interface CommunityReportPageProps {
   language: SupportedLanguage;
@@ -39,8 +40,30 @@ export function CommunityReportPage({
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sharingInstagram, setSharingInstagram] = useState(false);
+  const [shareToast, setShareToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [signingIn, setSigningIn] = useState(false);
+
+  const showShareToast = useCallback((message: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setShareToast(message);
+    toastTimerRef.current = window.setTimeout(() => {
+      setShareToast(null);
+      toastTimerRef.current = null;
+    }, 4800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const loadReport = useCallback(
     async (
@@ -103,6 +126,36 @@ export function CommunityReportPage({
 
   function handlePrintReport() {
     window.print();
+  }
+
+  const hasReport = Boolean(summary && summary.stats.totalComplaints > 0);
+
+  async function handleShareInstagram() {
+    if (!summary || summary.stats.totalComplaints === 0 || sharingInstagram) {
+      return;
+    }
+    setSharingInstagram(true);
+    setErrorMessage(null);
+    setShareToast(null);
+    try {
+      const outcome = await shareCommunityReportToInstagram(summary, language);
+      if (outcome.method === 'cancelled') {
+        return;
+      }
+      if (outcome.method === 'web-share') {
+        showShareToast(t.shareToastShared);
+      } else {
+        showShareToast(
+          outcome.captionCopied
+            ? t.shareToastDownloadedAndCopied
+            : t.shareToastDownloadedOnly
+        );
+      }
+    } catch {
+      setErrorMessage(t.shareError);
+    } finally {
+      setSharingInstagram(false);
+    }
   }
 
   return (
@@ -186,7 +239,7 @@ export function CommunityReportPage({
                 {loading ? t.generatingBtn : t.generateBtn}
               </button>
 
-              {summary && summary.stats.totalComplaints > 0 && (
+              {hasReport && (
                 <>
                   <button
                     type="button"
@@ -206,6 +259,36 @@ export function CommunityReportPage({
                   </button>
                 </>
               )}
+
+              <button
+                type="button"
+                id="share-instagram-btn"
+                className="btn btn-secondary btn-instagram-share"
+                disabled={!hasReport || loading || sharingInstagram}
+                aria-busy={sharingInstagram}
+                onClick={() => void handleShareInstagram()}
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                  <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                </svg>
+                <span>
+                  {sharingInstagram
+                    ? t.sharingInstagramBtn
+                    : t.shareInstagramBtn}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -384,6 +467,33 @@ export function CommunityReportPage({
             </article>
           )}
         </>
+      )}
+
+      {shareToast && (
+        <div
+          className="share-toast no-print"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="share-toast-dot" aria-hidden="true">
+            &#10003;
+          </span>
+          <span>{shareToast}</span>
+          <button
+            type="button"
+            className="share-toast-close"
+            aria-label={authT.dismissBtn}
+            onClick={() => {
+              if (toastTimerRef.current !== null) {
+                window.clearTimeout(toastTimerRef.current);
+                toastTimerRef.current = null;
+              }
+              setShareToast(null);
+            }}
+          >
+            &times;
+          </button>
+        </div>
       )}
     </section>
   );

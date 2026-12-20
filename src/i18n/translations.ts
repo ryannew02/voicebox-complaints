@@ -137,6 +137,12 @@ export interface TranslationBundle {
     copyReportBtn: string;
     copiedReportBtn: string;
     printReportBtn: string;
+    shareInstagramBtn: string;
+    sharingInstagramBtn: string;
+    shareToastDownloadedAndCopied: string;
+    shareToastDownloadedOnly: string;
+    shareToastShared: string;
+    shareError: string;
     engineGeminiUser: string;
     engineAnalytics: string;
     generatedAtLabel: string;
@@ -364,6 +370,15 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copy Formal Report',
       copiedReportBtn: 'Copied!',
       printReportBtn: 'Print / Save PDF',
+      shareInstagramBtn: 'Share to Instagram',
+      sharingInstagramBtn: 'Preparing image...',
+      shareToastDownloadedAndCopied:
+        'Report image downloaded & caption copied — ready to share on Instagram!',
+      shareToastDownloadedOnly:
+        'Report image downloaded — ready to share on Instagram!',
+      shareToastShared: 'Ready to share on Instagram!',
+      shareError:
+        'Could not prepare the Instagram image. Please try again.',
       engineGeminiUser: 'Community Summary',
       engineAnalytics: 'Community Summary',
       generatedAtLabel: 'Generated',
@@ -636,6 +651,15 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copiar Relatório Formal',
       copiedReportBtn: 'Copiado!',
       printReportBtn: 'Imprimir / Salvar PDF',
+      shareInstagramBtn: 'Compartilhar no Instagram',
+      sharingInstagramBtn: 'Preparando imagem...',
+      shareToastDownloadedAndCopied:
+        'Imagem do relatório baixada e legenda copiada — pronta para compartilhar no Instagram!',
+      shareToastDownloadedOnly:
+        'Imagem do relatório baixada — pronta para compartilhar no Instagram!',
+      shareToastShared: 'Pronto para compartilhar no Instagram!',
+      shareError:
+        'Não foi possível preparar a imagem para o Instagram. Tente novamente.',
       engineGeminiUser: 'Resumo Comunitário',
       engineAnalytics: 'Resumo Comunitário',
       generatedAtLabel: 'Gerado em',
@@ -912,6 +936,15 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copiar Informe Formal',
       copiedReportBtn: '¡Copiado!',
       printReportBtn: 'Imprimir / Guardar PDF',
+      shareInstagramBtn: 'Compartir en Instagram',
+      sharingInstagramBtn: 'Preparando imagen...',
+      shareToastDownloadedAndCopied:
+        'Imagen del informe descargada y texto copiado — ¡listo para compartir en Instagram!',
+      shareToastDownloadedOnly:
+        'Imagen del informe descargada — ¡listo para compartir en Instagram!',
+      shareToastShared: '¡Listo para compartir en Instagram!',
+      shareError:
+        'No se pudo preparar la imagen para Instagram. Inténtalo de nuevo.',
       engineGeminiUser: 'Resumen Comunitario',
       engineAnalytics: 'Resumen Comunitario',
       generatedAtLabel: 'Generado',

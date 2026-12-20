@@ -13,6 +13,13 @@ import {
   REPORT_RETENTION_MS,
   resolveTimestampMs,
 } from '../categoryClassifier.js';
+import {
+  buildInstagramCaption,
+  extractExecutiveHighlight,
+  getDisplaySiteHost,
+  getInstagramCardCopy,
+  INSTAGRAM_STORY_FILENAME,
+} from '../instagramShareHelpers.js';
 import { generateCommunityReport } from '../reportSynthesizer.js';
 import { createApp, purgeExpiredComplaints } from '../server.js';
 import {
@@ -1610,5 +1617,122 @@ describe('5. WhatsApp intake bot (Meta Cloud API webhook)', () => {
       JSON.stringify([...db.collections.entries()].map(([k, v]) => [k, [...v.values()]])).includes(PHONE),
       false
     );
+  });
+});
+
+describe('6. Instagram Story share helpers (EN / PT / ES)', () => {
+  it('defines the PNG export filename and normalizes localhost hosts to the live domain', () => {
+    assert.equal(INSTAGRAM_STORY_FILENAME, 'ondaclara-community-report.png');
+    assert.equal(getDisplaySiteHost(''), 'ondaclara-water.cloud.run');
+    assert.equal(
+      getDisplaySiteHost('http://localhost:8080/report'),
+      'ondaclara-water.cloud.run'
+    );
+    assert.equal(
+      getDisplaySiteHost('127.0.0.1:5173'),
+      'ondaclara-water.cloud.run'
+    );
+    assert.equal(
+      getDisplaySiteHost('https://ondaclara-water.cloud.run/report'),
+      'ondaclara-water.cloud.run'
+    );
+    assert.equal(
+      getDisplaySiteHost('community.example.org'),
+      'community.example.org'
+    );
+  });
+
+  it('extracts 2-3 concise sentences and cleanly truncates long executive summaries at word boundaries', () => {
+    assert.equal(extractExecutiveHighlight(''), '');
+    assert.equal(extractExecutiveHighlight(undefined), '');
+
+    const fourShort =
+      'First sentence about water outages. Second sentence about low pressure. Third sentence cites resident photos. Fourth sentence should not appear.';
+    assert.equal(
+      extractExecutiveHighlight(fourShort),
+      'First sentence about water outages. Second sentence about low pressure. Third sentence cites resident photos.'
+    );
+
+    const multiSentenceLong =
+      'Residents across multiple streets report recurring water outages every morning with brown sediment and weak pressure lasting several hours. '.repeat(
+        6
+      );
+    const trimmedMulti = extractExecutiveHighlight(multiSentenceLong, {
+      maxSentences: 3,
+      maxChars: 220,
+    });
+    assert.ok(trimmedMulti.length <= 220);
+    assert.ok(trimmedMulti.endsWith('.'));
+
+    const singleHugeSentence =
+      'Residents across multiple streets report recurring water outages every morning with brown sediment and weak pressure lasting several hours without notice from service teams or clear timelines for restoration across affected households in the neighborhood.';
+    const trimmedSingle = extractExecutiveHighlight(singleHugeSentence, {
+      maxSentences: 3,
+      maxChars: 140,
+    });
+    assert.ok(trimmedSingle.length <= 140);
+    assert.ok(trimmedSingle.endsWith('…'));
+    assert.ok(!trimmedSingle.endsWith(' …'));
+  });
+
+  it('returns localized card copy and independence + lab-test disclaimers for EN, PT, and ES', () => {
+    const en = getInstagramCardCopy('en');
+    const pt = getInstagramCardCopy('pt');
+    const es = getInstagramCardCopy('es');
+
+    assert.equal(en.bannerKicker, 'COMMUNITY WATER SERVICE SUMMARY');
+    assert.match(en.disclaimer, /not affiliated with SABESP/i);
+    assert.match(en.disclaimer, /not laboratory water tests/i);
+
+    assert.match(pt.bannerKicker, /RESUMO COMUNITÁRIO/i);
+    assert.match(pt.disclaimer, /SABESP/i);
+    assert.match(pt.disclaimer, /laboratoriais/i);
+
+    assert.match(es.bannerKicker, /RESUMEN COMUNITARIO/i);
+    assert.match(es.disclaimer, /SABESP/i);
+    assert.match(es.disclaimer, /laboratorio/i);
+
+    // Unknown language falls back safely to English
+    assert.equal(getInstagramCardCopy('fr').bannerKicker, en.bannerKicker);
+  });
+
+  it('builds localized captions with report count, primary issue, window, URL, motto, and hashtags', () => {
+    const enCap = buildInstagramCaption({
+      language: 'en',
+      totalComplaints: 12,
+      primaryIssueLabel: 'Water Outage',
+      dateRangeLabel: 'Nov 20 – Dec 20, 2026',
+      siteHost: 'localhost:8080',
+    });
+    assert.match(enCap, /12 active resident reports/);
+    assert.match(enCap, /Water Outage/);
+    assert.match(enCap, /Nov 20 – Dec 20, 2026/);
+    assert.match(enCap, /https:\/\/ondaclara-water\.cloud\.run/);
+    assert.match(enCap, /Sua voz, Sua comunidade\./);
+    assert.match(enCap, /#OndaClara/);
+    assert.match(enCap, /#AguaLimpa/);
+    assert.match(enCap, /#Saneamento/);
+
+    const ptCap = buildInstagramCaption({
+      language: 'pt',
+      totalComplaints: 1,
+      primaryIssueLabel: 'Falta de Água',
+      dateRangeLabel: 'Últimos 7 dias',
+      siteHost: 'ondaclara-water.cloud.run',
+    });
+    assert.match(ptCap, /1 relato de moradores/);
+    assert.match(ptCap, /Falta de Água/);
+    assert.match(ptCap, /#Saneamento/);
+
+    const esCap = buildInstagramCaption({
+      language: 'es',
+      totalComplaints: 5,
+      primaryIssueLabel: 'Corte de Agua',
+      dateRangeLabel: 'Últimos 30 días',
+      siteHost: 'ondaclara-water.cloud.run',
+    });
+    assert.match(esCap, /5 reportes de residentes/);
+    assert.match(esCap, /Corte de Agua/);
+    assert.match(esCap, /#AguaLimpia/);
   });
 });
