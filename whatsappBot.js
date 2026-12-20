@@ -235,7 +235,24 @@ export function createWhatsAppBot({
     return res;
   }
 
-  async function sendPayload(to, payload) {
+  /**
+   * Meta's webhook often delivers Brazilian mobile numbers without the 9th digit
+   * (`55` + 2-digit DDD + 8 digits), while test allowlists may store the 13-digit
+   * form (`55` + DDD + `9` + 8 digits) or vice versa. Returns the alternate form
+   * when applicable so we can retry once on Meta error 131030.
+   */
+  function alternateBrazilMobileNumber(phone) {
+    const digits = String(phone || '').replace(/\D/g, '');
+    if (/^55\d{2}[6-9]\d{7}$/.test(digits)) {
+      return `${digits.slice(0, 4)}9${digits.slice(4)}`;
+    }
+    if (/^55\d{2}9[6-9]\d{7}$/.test(digits)) {
+      return `${digits.slice(0, 4)}${digits.slice(5)}`;
+    }
+    return null;
+  }
+
+  async function sendPayload(to, payload, { session, allowBrRetry = true } = {}) {
     try {
       const res = await graph(`${config.phoneNumberId}/messages`, {
         method: 'POST',
@@ -248,9 +265,11 @@ export function createWhatsAppBot({
       });
       if (!res.ok) {
         let detail = '';
+        let errCode = null;
         try {
           const errBody = await res.json();
           const e = errBody?.error || {};
+          errCode = e.code ?? null;
           // Log Meta's error code/message only (digits stripped so no phone numbers leak).
           detail = ` code=${e.code ?? '?'} sub=${e.error_subcode ?? '-'} msg=${String(
             e.message || ''
@@ -260,32 +279,56 @@ export function createWhatsAppBot({
         } catch {
           // ignore body parse failures
         }
+        if (errCode === 131030 && allowBrRetry) {
+          const altTo = alternateBrazilMobileNumber(to);
+          if (altTo && altTo !== to) {
+            const retriedOk = await sendPayload(altTo, payload, {
+              session,
+              allowBrRetry: false,
+            });
+            if (retriedOk && session) {
+              session.to = altTo;
+            }
+            return retriedOk;
+          }
+        }
+        if (errCode === 190) {
+          detail +=
+            ' — WHATSAPP_ACCESS_TOKEN expired or invalid; refresh token and update Cloud Run env var';
+        }
         console.warn(`WhatsApp send failed with HTTP ${res.status}${detail}`);
+        return false;
       }
+      return true;
     } catch (err) {
       console.warn('WhatsApp send error:', err?.message || 'network error');
+      return false;
     }
   }
 
-  const sendText = (to, body) =>
-    sendPayload(to, { type: 'text', text: { body, preview_url: false } });
+  const sendText = (to, body, session) =>
+    sendPayload(to, { type: 'text', text: { body, preview_url: false } }, { session });
 
-  const sendButtons = (to, body, buttons) =>
-    sendPayload(to, {
-      type: 'interactive',
-      interactive: {
-        type: 'button',
-        body: { text: body },
-        action: {
-          buttons: buttons.map((b) => ({
-            type: 'reply',
-            reply: { id: b.id, title: chunkTitle(b.title, 20) },
-          })),
+  const sendButtons = (to, body, buttons, session) =>
+    sendPayload(
+      to,
+      {
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: body },
+          action: {
+            buttons: buttons.map((b) => ({
+              type: 'reply',
+              reply: { id: b.id, title: chunkTitle(b.title, 20) },
+            })),
+          },
         },
       },
-    });
+      { session }
+    );
 
-  const sendLanguagePrompt = (to) =>
+  const sendLanguagePrompt = (to, session) =>
     sendButtons(
       to,
       'OndaClara 💧 Sua voz, Sua comunidade.\n\nChoose your language / Escolha o idioma / Elige el idioma',
@@ -293,37 +336,47 @@ export function createWhatsAppBot({
         { id: 'lang:en', title: 'English' },
         { id: 'lang:pt', title: 'Português' },
         { id: 'lang:es', title: 'Español' },
-      ]
+      ],
+      session
     );
 
-  const sendCategoryList = (to, lang) => {
+  const sendCategoryList = (to, lang, session) => {
     const s = STRINGS[lang];
-    return sendPayload(to, {
-      type: 'interactive',
-      interactive: {
-        type: 'list',
-        body: { text: s.welcome },
-        action: {
-          button: chunkTitle(s.categoryButton, 20),
-          sections: [
-            {
-              title: chunkTitle(s.categorySection, 24),
-              rows: s.categories.map((title, i) => ({
-                id: `cat:${i}`,
-                title: chunkTitle(title, 24),
-              })),
-            },
-          ],
+    return sendPayload(
+      to,
+      {
+        type: 'interactive',
+        interactive: {
+          type: 'list',
+          body: { text: s.welcome },
+          action: {
+            button: chunkTitle(s.categoryButton, 20),
+            sections: [
+              {
+                title: chunkTitle(s.categorySection, 24),
+                rows: s.categories.map((title, i) => ({
+                  id: `cat:${i}`,
+                  title: chunkTitle(title, 24),
+                })),
+              },
+            ],
+          },
         },
       },
-    });
+      { session }
+    );
   };
 
-  const sendCollectButtons = (to, lang, body) =>
-    sendButtons(to, body, [
-      { id: 'act:send', title: STRINGS[lang].send },
-      { id: 'act:cancel', title: STRINGS[lang].cancel },
-    ]);
+  const sendCollectButtons = (to, lang, body, session) =>
+    sendButtons(
+      to,
+      body,
+      [
+        { id: 'act:send', title: STRINGS[lang].send },
+        { id: 'act:cancel', title: STRINGS[lang].cancel },
+      ],
+      session
+    );
 
   async function downloadMedia(mediaId) {
     const metaRes = await graph(encodeURIComponent(mediaId));
@@ -444,34 +497,35 @@ export function createWhatsAppBot({
       !session ||
       (text && RESTART_WORDS.has(text.toLowerCase().replace(/[!.¡¿?]/g, '')))
     ) {
-      startSession(key, to, nowMs);
-      return sendLanguagePrompt(to);
+      const fresh = startSession(key, to, nowMs);
+      return sendLanguagePrompt(fresh.to, fresh);
     }
 
     session.updatedAt = nowMs;
+    const replyTo = session.to;
     const lang = session.language;
     const s = STRINGS[lang];
 
     if (session.step === 'language') {
       const m = /^lang:(en|pt|es)$/.exec(replyId);
-      if (!m) return sendLanguagePrompt(to);
+      if (!m) return sendLanguagePrompt(replyTo, session);
       session.language = m[1];
       session.step = 'category';
-      return sendCategoryList(to, session.language);
+      return sendCategoryList(replyTo, session.language, session);
     }
 
     if (session.step === 'category') {
       const m = /^cat:([0-3])$/.exec(replyId);
-      if (!m) return sendCategoryList(to, lang);
+      if (!m) return sendCategoryList(replyTo, lang, session);
       session.category = WHATSAPP_CATEGORIES[Number(m[1])];
       session.step = 'collect';
-      return sendCollectButtons(to, lang, s.collect);
+      return sendCollectButtons(replyTo, lang, s.collect, session);
     }
 
     // step === 'collect'
     if (replyId === 'act:cancel') {
       sessions.delete(key);
-      return sendText(to, s.cancelled);
+      return sendText(replyTo, s.cancelled);
     }
     if (replyId === 'act:send') {
       return submit(key, session, nowDate);
@@ -480,15 +534,15 @@ export function createWhatsAppBot({
     if (message.type === 'text') {
       const joined = session.details ? `${session.details}\n${text}` : text;
       if (joined.length > MAX_DETAILS_LENGTH) {
-        return sendText(to, s.tooLong);
+        return sendText(replyTo, s.tooLong, session);
       }
       session.details = joined;
-      return sendCollectButtons(to, lang, s.gotText);
+      return sendCollectButtons(replyTo, lang, s.gotText, session);
     }
 
     if (message.type === 'image' || message.type === 'video') {
       if (session.media.length >= MAX_MEDIA_FILES) {
-        return sendCollectButtons(to, lang, s.tooManyMedia);
+        return sendCollectButtons(replyTo, lang, s.tooManyMedia, session);
       }
       const mediaId = message[message.type]?.id;
       try {
@@ -505,14 +559,14 @@ export function createWhatsAppBot({
         if (!prepared.ok) throw new Error(prepared.error);
         session.mediaBytes = prepared.totalBytes;
         session.media.push(prepared.item);
-        return sendCollectButtons(to, lang, s.gotMedia);
+        return sendCollectButtons(replyTo, lang, s.gotMedia, session);
       } catch (err) {
         console.warn('WhatsApp media rejected:', err?.message || err);
-        return sendCollectButtons(to, lang, s.mediaFail);
+        return sendCollectButtons(replyTo, lang, s.mediaFail, session);
       }
     }
 
-    return sendCollectButtons(to, lang, s.unsupported);
+    return sendCollectButtons(replyTo, lang, s.unsupported, session);
   }
 
   async function processPayload(body) {

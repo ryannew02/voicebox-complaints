@@ -234,14 +234,7 @@ export function ComplaintsBoardPage({
 
   return (
     <section aria-labelledby="board-heading">
-      <div className="board-community-banner">
-        <img
-          src="/images/mural-ancestral.webp"
-          alt={t.bannerAlt}
-          className="community-banner-bg"
-          loading="eager"
-        />
-        <div className="community-banner-scrim" aria-hidden="true" />
+      <div className="board-clean-header">
         <div className="page-header-row community-banner-inner">
           <div className="page-header">
             <span className="page-kicker banner-kicker">{t.kicker}</span>
@@ -403,12 +396,19 @@ export function ComplaintsBoardPage({
         </div>
       ) : complaints.length === 0 ? (
         <div className="empty-state">
-          <div className="empty-state-art">
-            <img
-              src="/images/mural-community-care.webp"
-              alt={t.emptyArtAlt}
-              loading="lazy"
-            />
+          <div className="empty-state-icon" aria-hidden="true">
+            <svg
+              width="36"
+              height="36"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+            </svg>
           </div>
           <h2>{t.emptyTitle}</h2>
           <p>{t.emptyBody}</p>

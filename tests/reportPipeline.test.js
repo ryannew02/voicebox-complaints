@@ -36,6 +36,7 @@ import {
 import * as serverSecurity from '../serverSecurity.js';
 import { parseAndValidateComplaintPayload } from '../serverSecurity.js';
 import { decodeVoiceComplaint } from '../voiceDecoder.js';
+import { createWhatsAppBot } from '../whatsappBot.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -1624,6 +1625,96 @@ describe('5. WhatsApp intake bot (Meta Cloud API webhook)', () => {
       JSON.stringify([...db.collections.entries()].map(([k, v]) => [k, [...v.values()]])).includes(PHONE),
       false
     );
+  });
+
+  it('retries Brazilian 12-digit numbers with the 9th digit on Meta error 131030 and reuses it', async () => {
+    const attempts = [];
+    const brBot = createWhatsAppBot({
+      config: {
+        verifyToken: VERIFY_TOKEN,
+        appSecret: APP_SECRET,
+        accessToken: 'test-access-token',
+        phoneNumberId: '1234567890',
+      },
+      nowFn: () => new Date(nowMs5),
+      prepareMediaFile: () => ({ ok: false, error: 'unused' }),
+      persistComplaint: async () => undefined,
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        attempts.push(body.to);
+        if (body.to === '551187654321') {
+          return {
+            ok: false,
+            status: 400,
+            async json() {
+              return {
+                error: {
+                  code: 131030,
+                  message: 'Recipient phone number not in allowed list',
+                },
+              };
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { messages: [{ id: 'wamid.ok' }] };
+          },
+        };
+      },
+    });
+
+    await brBot.processPayload({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                messages: [
+                  {
+                    id: 'wamid.br1',
+                    from: '551187654321',
+                    type: 'text',
+                    text: { body: 'oi' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    assert.deepEqual(attempts, ['551187654321', '5511987654321']);
+
+    await brBot.processPayload({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                messages: [
+                  {
+                    id: 'wamid.br2',
+                    from: '551187654321',
+                    type: 'interactive',
+                    interactive: { button_reply: { id: 'lang:pt' } },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    assert.deepEqual(attempts, [
+      '551187654321',
+      '5511987654321',
+      '5511987654321',
+    ]);
   });
 });
 

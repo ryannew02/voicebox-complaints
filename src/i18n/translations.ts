@@ -2,6 +2,8 @@ import { type ComplaintCategory, type SupportedLanguage } from '../types';
 
 export const BRAND_NAME = 'OndaClara';
 export const BRAND_MOTTO = 'Sua voz, Sua comunidade.';
+export const WHATSAPP_DISPLAY_NUMBER = '+1 (555) 650-2400';
+export const WHATSAPP_E164_DIGITS = '15556502400';
 
 export interface TranslationBundle {
   brandSub: string;
@@ -19,6 +21,14 @@ export interface TranslationBundle {
     board: string;
     report: string;
     about: string;
+  };
+  whatsapp: {
+    badge: string;
+    title: string;
+    body: string;
+    ctaBtn: string;
+    footerLabel: string;
+    prefillText: string;
   };
   disclaimer: {
     badge: string;
@@ -41,9 +51,8 @@ export interface TranslationBundle {
   categories: Record<ComplaintCategory, string>;
   submit: {
     heading: string;
+    purposeLine: string;
     communityBadge: string;
-    communityBannerAlt: string;
-    voiceCameoAlt: string;
     publishedTitle: string;
     publishedBodyPrefix: string;
     publishedBodySuffix: string;
@@ -126,8 +135,6 @@ export interface TranslationBundle {
     expiresOnLabel: (dateStr: string) => string;
     retentionBadge: string;
     justNow: string;
-    bannerAlt: string;
-    emptyArtAlt: string;
   };
   report: {
     kicker: string;
@@ -206,12 +213,12 @@ export interface TranslationBundle {
     disclaimerBodyStrong: string;
     disclaimerBodySuffix: string;
     disclaimerSub: string;
-    heroArtAlt: string;
-    heroArtCaption: string;
     cultureSection: {
       eyebrow: string;
+      separationNote: string;
       title: string;
       lead: string;
+      muralCreditPrefix: string;
       cards: Array<{
         id: string;
         image: string;
@@ -219,6 +226,7 @@ export interface TranslationBundle {
         tag: string;
         title: string;
         caption: string;
+        artistCredit?: string;
       }>;
       stripTitle: string;
       stripCards: Array<{
@@ -275,6 +283,14 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       report: 'Summary',
       about: 'About',
     },
+    whatsapp: {
+      badge: 'Temporary WhatsApp Number',
+      title: 'Report anonymously via WhatsApp',
+      body: 'Message "hi" to our pilot WhatsApp channel to register a water issue with text, photos, or video — your phone number is never saved or shown.',
+      ctaBtn: 'Message on WhatsApp',
+      footerLabel: 'Temporary WhatsApp reporting line:',
+      prefillText: 'hi',
+    },
     disclaimer: {
       badge: 'INDEPENDENT',
       stripPrefix: 'OndaClara is a community-run platform and is ',
@@ -306,11 +322,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     },
     submit: {
       heading: 'Report a water issue',
-      communityBadge: 'Neighborhood Voices',
-      communityBannerAlt:
-        'Terracotta rooftops, blue rooftop water tanks (caixas d’água), and green hills across a Brazilian neighborhood',
-      voiceCameoAlt:
-        'Colorful street mural of a smiling resident holding a smartphone',
+      purposeLine:
+        'Register local water problems here and join neighbors in building a visible community voice to push for better water service.',
+      communityBadge: 'Sua voz, Sua comunidade.',
       publishedTitle: 'Complaint published',
       publishedBodyPrefix: 'Your water report tagged ',
       publishedBodySuffix: ' is now live on the Public Complaints board.',
@@ -403,10 +417,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       expiresOnLabel: (dateStr) => `Expires ${dateStr}`,
       retentionBadge: '30-day active window',
       justNow: 'Just now',
-      bannerAlt:
-        'Community street mural showing a golden ancestral elder beside a bright blue swirling Earth globe',
-      emptyArtAlt:
-        'Street mural of a crowned child gently tending colorful hillside neighborhood houses and a kite',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -474,7 +484,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       eyebrow: 'About OndaClara',
       heroTitle: 'Sua voz, Sua comunidade.',
       heroLead:
-        'OndaClara is an independent community water ledger built so residents can document water outages, low pressure, and water quality issues clearly, visually, and collectively.',
+        'OndaClara is an independent community water platform built to register local water problems and unite neighbors into a collective voice fighting for lasting improvements.',
       reportIssueCta: 'Report a Water Issue',
       viewReportsCta: (count) =>
         `View ${count} ${count === 1 ? 'Public Report' : 'Public Reports'}`,
@@ -533,14 +543,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         ' (Companhia de Saneamento Básico do Estado de São Paulo) or any municipal, state, or federal government agency.',
       disclaimerSub:
         'Reports published on OndaClara create a public community record and do not automatically open an official utility ticket. For urgent water emergencies, please also contact official utility and municipal channels directly.',
-      heroArtAlt:
-        'Street mural of a crowned child tending colorful hillside neighborhood homes beneath a kite',
-      heroArtCaption:
-        'Neighborhood mural celebrating care, youth, and pride across the hillside.',
       cultureSection: {
-        eyebrow: 'Community & Culture',
+        eyebrow: 'Community & Culture Gallery',
+        separationNote:
+          'Neighborhood stories & street art — kept separate from water problem reporting.',
         title: 'Built for the streets, murals, and homes of our neighborhoods',
         lead: 'Across São Paulo hillsides and Brazilian neighborhoods, residents already look out for one another through mutirões, neighborhood associations, and WhatsApp groups. OndaClara turns that everyday solidarity into shared water transparency.',
+        muralCreditPrefix: 'Mural:',
         cards: [
           {
             id: 'care',
@@ -550,6 +559,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Every home matters on the hillside',
             caption:
               'When neighbors share what happens at their own tap, isolated struggles become visible as a shared community priority.',
+            artistCredit: '@gravetos',
           },
           {
             id: 'rooftops',
@@ -568,6 +578,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Art that honors community roots',
             caption:
               'Local street art reminds us that clean water, living soil, and respect for future generations belong to the entire neighborhood.',
+            artistCredit: 'Ectoplasma & Lari',
           },
           {
             id: 'voice',
@@ -577,6 +588,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Simple tools for real phones',
             caption:
               'From quick WhatsApp messages to pictogram cards with read-aloud audio, reporting should fit the way neighbors already connect.',
+            artistCredit: 'Joks',
           },
           {
             id: 'stream',
@@ -665,6 +677,14 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       report: 'Resumo',
       about: 'Sobre',
     },
+    whatsapp: {
+      badge: 'Número Temporário de WhatsApp',
+      title: 'Relate anonimamente pelo WhatsApp',
+      body: 'Envie "oi" para nosso canal temporário no WhatsApp para registrar um problema de água com texto, fotos ou vídeo — seu telefone nunca é salvo nem exibido.',
+      ctaBtn: 'Abrir no WhatsApp',
+      footerLabel: 'Linha temporária de relatos via WhatsApp:',
+      prefillText: 'oi',
+    },
     disclaimer: {
       badge: 'INDEPENDENTE',
       stripPrefix: 'A OndaClara é uma plataforma comunitária e ',
@@ -696,11 +716,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     },
     submit: {
       heading: 'Registre um problema de água',
-      communityBadge: 'Vozes do Bairro',
-      communityBannerAlt:
-        'Telhados de tijolo aparente, caixas d’água azuis e morros verdes em uma comunidade brasileira',
-      voiceCameoAlt:
-        'Mural colorido de um morador sorrindo com um celular na mão',
+      purposeLine:
+        'Registre aqui os problemas de água do seu bairro e una forças com vizinhos para cobrar melhorias no abastecimento.',
+      communityBadge: 'Sua voz, Sua comunidade.',
       publishedTitle: 'Reclamação publicada',
       publishedBodyPrefix: 'Seu registro em ',
       publishedBodySuffix:
@@ -795,10 +813,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       expiresOnLabel: (dateStr) => `Expira em ${dateStr}`,
       retentionBadge: 'Janela ativa de 30 dias',
       justNow: 'Agora mesmo',
-      bannerAlt:
-        'Mural comunitário mostrando uma figura ancestral dourada ao lado do planeta Terra em azul',
-      emptyArtAlt:
-        'Mural de rua com criança coroada cuidando de casas coloridas na ladeira e uma pipa',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -866,7 +880,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       eyebrow: 'Sobre a OndaClara',
       heroTitle: 'Sua voz, Sua comunidade.',
       heroLead:
-        'A OndaClara é uma plataforma comunitária independente criada para que moradores documentem falta de água, baixa pressão e qualidade da água com clareza, provas visuais e força coletiva.',
+        'A OndaClara é uma plataforma comunitária independente criada para registrar problemas de água do bairro e unir moradores na luta por melhorias reais no abastecimento.',
       reportIssueCta: 'Registrar Problema de Água',
       viewReportsCta: (count) =>
         `Ver ${count} ${count === 1 ? 'Relato Público' : 'Relatos Públicos'}`,
@@ -925,14 +939,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         ' (Companhia de Saneamento Básico do Estado de São Paulo) nem por qualquer órgão municipal, estadual ou federal.',
       disclaimerSub:
         'Os relatos publicados na OndaClara formam um registro comunitário público e não abrem protocolo oficial na concessionária. Em casos urgentes, acione também os canais oficiais.',
-      heroArtAlt:
-        'Mural de rua com criança coroada cuidando de casas coloridas na ladeira e uma pipa',
-      heroArtCaption:
-        'Arte do bairro celebrando cuidado, juventude e orgulho comunitário.',
       cultureSection: {
-        eyebrow: 'Comunidade & Cultura',
+        eyebrow: 'Galeria Comunidade & Cultura',
+        separationNote:
+          'Histórias do bairro e arte de rua — espaço separado dos registros de problemas de água.',
         title: 'Feito para as ruas, murais e casas dos nossos bairros',
         lead: 'Nas ladeiras de São Paulo e em comunidades de todo o Brasil, moradores já cuidam uns dos outros por meio de mutirões, associações de moradores e grupos de WhatsApp. A OndaClara leva essa força coletiva para a transparência da água.',
+        muralCreditPrefix: 'Arte:',
         cards: [
           {
             id: 'care',
@@ -942,6 +955,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Cada casa importa na ladeira',
             caption:
               'Quando vizinhos contam o que acontece na própria torneira, problemas isolados viram prioridade visível para todo o bairro.',
+            artistCredit: '@gravetos',
           },
           {
             id: 'rooftops',
@@ -960,6 +974,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Arte que honra nossas raízes',
             caption:
               'A arte de rua lembra que água limpa, solo vivo e respeito às futuras gerações pertencem a toda a comunidade.',
+            artistCredit: 'Ectoplasma & Lari',
           },
           {
             id: 'voice',
@@ -969,6 +984,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Ferramentas simples para quem usa celular',
             caption:
               'De mensagens rápidas no WhatsApp a cartões com áudio em voz alta, relatar precisa acompanhar o jeito como o bairro já se comunica.',
+            artistCredit: 'Joks',
           },
           {
             id: 'stream',
@@ -1061,6 +1077,14 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       report: 'Informe',
       about: 'Acerca',
     },
+    whatsapp: {
+      badge: 'Número Temporal de WhatsApp',
+      title: 'Reporta de forma anónima por WhatsApp',
+      body: 'Envía "hola" a nuestro canal temporal de WhatsApp para registrar un problema de agua con texto, fotos o video — tu número nunca se guarda ni se muestra.',
+      ctaBtn: 'Abrir en WhatsApp',
+      footerLabel: 'Línea temporal de reportes por WhatsApp:',
+      prefillText: 'hola',
+    },
     disclaimer: {
       badge: 'INDEPENDIENTE',
       stripPrefix: 'OndaClara es una plataforma comunitaria y ',
@@ -1092,11 +1116,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     },
     submit: {
       heading: 'Reporta un problema de agua',
-      communityBadge: 'Voces del Barrio',
-      communityBannerAlt:
-        'Techos de ladrillo, tinacos azules (caixas d’água) y colinas verdes en una comunidad brasileña',
-      voiceCameoAlt:
-        'Mural colorido de un vecino sonriendo con un teléfono móvil',
+      purposeLine:
+        'Registra aquí los problemas de agua de tu barrio y únete a tus vecinos para exigir mejoras en el servicio.',
+      communityBadge: 'Sua voz, Sua comunidade.',
       publishedTitle: 'Queja publicada',
       publishedBodyPrefix: 'Tu reporte en ',
       publishedBodySuffix:
@@ -1191,10 +1213,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       expiresOnLabel: (dateStr) => `Expira el ${dateStr}`,
       retentionBadge: 'Ventana activa de 30 días',
       justNow: 'Ahora mismo',
-      bannerAlt:
-        'Mural comunitario que muestra una figura ancestral dorada junto al planeta Tierra azul',
-      emptyArtAlt:
-        'Mural callejero de un niño coronado cuidando casas coloridas en la ladera y una cometa',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
@@ -1262,7 +1280,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       eyebrow: 'Sobre OndaClara',
       heroTitle: 'Sua voz, Sua comunidade.',
       heroLead:
-        'OndaClara es una plataforma comunitaria independiente creada para que los residentes documenten cortes de agua, baja presión y calidad del agua de forma clara, visual y colectiva.',
+        'OndaClara es una plataforma comunitaria independiente creada para registrar problemas de agua en tu barrio y unir a los vecinos en la lucha por mejoras reales en el servicio.',
       reportIssueCta: 'Reportar Problema de Agua',
       viewReportsCta: (count) =>
         `Ver ${count} ${count === 1 ? 'Reporte Público' : 'Reportes Públicos'}`,
@@ -1320,14 +1338,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         ' (Companhia de Saneamento Básico do Estado de São Paulo) ni por ningún organismo municipal, estatal o federal.',
       disclaimerSub:
         'Los reportes publicados en OndaClara crean un registro comunitario público y no generan automáticamente un ticket oficial. Ante emergencias urgentes, comunícate también con los canales oficiales.',
-      heroArtAlt:
-        'Mural callejero de un niño coronado cuidando casas coloridas en la ladera y una cometa',
-      heroArtCaption:
-        'Arte barrial que celebra el cuidado, la juventud y el orgullo comunitario.',
       cultureSection: {
-        eyebrow: 'Comunidad y Cultura',
+        eyebrow: 'Galería Comunidad y Cultura',
+        separationNote:
+          'Historias del barrio y arte urbano — espacio separado de los reportes de problemas de agua.',
         title: 'Hecho para las calles, murales y hogares de nuestros barrios',
         lead: 'En las laderas de São Paulo y en barrios de todo Brasil, los vecinos ya se cuidan mediante mutirões, asociaciones vecinales y grupos de WhatsApp. OndaClara transforma esa solidaridad en transparencia sobre el agua.',
+        muralCreditPrefix: 'Mural:',
         cards: [
           {
             id: 'care',
@@ -1337,6 +1354,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Cada hogar importa en la ladera',
             caption:
               'Cuando los vecinos comparten lo que pasa en su propio grifo, los problemas aislados se vuelven una prioridad visible para todo el barrio.',
+            artistCredit: '@gravetos',
           },
           {
             id: 'rooftops',
@@ -1355,6 +1373,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Arte que honra nuestras raíces',
             caption:
               'El arte urbano recuerda que el agua limpia, la tierra viva y el respeto por las próximas generaciones pertenecen a toda la comunidad.',
+            artistCredit: 'Ectoplasma & Lari',
           },
           {
             id: 'voice',
@@ -1364,6 +1383,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
             title: 'Herramientas simples para teléfonos reales',
             caption:
               'Desde mensajes rápidos por WhatsApp hasta tarjetas con audio en voz alta, reportar debe adaptarse a cómo los vecinos ya se conectan.',
+            artistCredit: 'Joks',
           },
           {
             id: 'stream',

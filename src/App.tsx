@@ -18,6 +18,8 @@ import {
   BRAND_NAME,
   detectInitialLanguage,
   TRANSLATIONS,
+  WHATSAPP_DISPLAY_NUMBER,
+  WHATSAPP_E164_DIGITS,
 } from './i18n/translations';
 import {
   SUPPORTED_LANGUAGES,
@@ -463,6 +465,18 @@ export function App() {
         <div className="footer-inner">
           <p className="footer-brand">
             <strong>{t.disclaimer.footerBrand}</strong>
+          </p>
+          <p className="footer-whatsapp">
+            <span>{t.whatsapp.footerLabel}</span>{' '}
+            <a
+              id="footer-whatsapp-link"
+              href={`https://wa.me/${WHATSAPP_E164_DIGITS}?text=${encodeURIComponent(t.whatsapp.prefillText)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="footer-whatsapp-number"
+            >
+              {WHATSAPP_DISPLAY_NUMBER}
+            </a>
           </p>
           <p className="footer-water-safety">
             <strong>{t.disclaimer.waterSafetyBadge}:</strong>{' '}
