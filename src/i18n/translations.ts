@@ -43,6 +43,7 @@ export interface TranslationBundle {
     copied: string;
     viewBoardBtn: string;
     errorTitle: string;
+    waterOnlyTitle: string;
     categoriesLabel: string;
     selectOnePlus: string;
     selectedCount: (n: number) => string;
@@ -253,7 +254,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyCode: 'Copy code',
       copied: 'Copied!',
       viewBoardBtn: 'View Public Complaints',
-      errorTitle: 'Unable to submit',
+      errorTitle: 'Please check your report',
+      waterOnlyTitle: 'Water issues only',
       categoriesLabel: 'Water Categories',
       selectOnePlus: 'Select 1+',
       selectedCount: (n) => `${n} selected`,
@@ -516,7 +518,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyCode: 'Copiar código',
       copied: 'Copiado!',
       viewBoardBtn: 'Ver Reclamações Públicas',
-      errorTitle: 'Não foi possível enviar',
+      errorTitle: 'Verifique seu relato',
+      waterOnlyTitle: 'Apenas problemas de água',
       categoriesLabel: 'Categorias de Água',
       selectOnePlus: 'Selecione 1+',
       selectedCount: (n) => `${n} selecionada${n === 1 ? '' : 's'}`,
@@ -784,7 +787,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyCode: 'Copiar código',
       copied: '¡Copiado!',
       viewBoardBtn: 'Ver Quejas Públicas',
-      errorTitle: 'No se pudo enviar',
+      errorTitle: 'Revisa tu reporte',
+      waterOnlyTitle: 'Solo reportes de agua',
       categoriesLabel: 'Categorías de Agua',
       selectOnePlus: 'Selecciona 1+',
       selectedCount: (n) => `${n} seleccionada${n === 1 ? '' : 's'}`,

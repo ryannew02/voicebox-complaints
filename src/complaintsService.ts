@@ -192,7 +192,7 @@ export async function createComplaint(
     uniqueCategories.length !== new Set(input.categories).size
   ) {
     throw new DiscardedReportError(
-      `This report was automatically discarded because it does not match one of the 4 supported categories (${COMPLAINT_CATEGORIES.join(', ')}).`
+      'OndaClara is only for water-related issues. Please share a report about a water problem.'
     );
   }
 

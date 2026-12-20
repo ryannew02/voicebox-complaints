@@ -6,7 +6,7 @@ import {
   type DragEvent,
   type FormEvent,
 } from 'react';
-import { createComplaint } from '../complaintsService';
+import { createComplaint, DiscardedReportError } from '../complaintsService';
 import { type SignInResult } from '../firebase';
 import {
   getBcp47ForLanguage,
@@ -65,6 +65,7 @@ export function SubmitComplaintPage({
   const [submitting, setSubmitting] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorIsWaterOnly, setErrorIsWaterOnly] = useState(false);
   const [submittedInfo, setSubmittedInfo] = useState<{
     categories: ComplaintCategory[];
     deleteCode: string;
@@ -232,6 +233,7 @@ export function SubmitComplaintPage({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
+    setErrorIsWaterOnly(false);
     setSubmittedInfo(null);
     setCopiedCode(false);
 
@@ -292,6 +294,7 @@ export function SubmitComplaintPage({
         deleteCode: result.deleteCode,
       });
     } catch (err) {
+      setErrorIsWaterOnly(err instanceof DiscardedReportError);
       setErrorMessage(
         err instanceof Error
           ? err.message
@@ -382,7 +385,9 @@ export function SubmitComplaintPage({
 
             {errorMessage && (
               <div className="alert alert-error" role="alert">
-                <span className="alert-title">{t.errorTitle}</span>
+                <span className="alert-title">
+                  {errorIsWaterOnly ? t.waterOnlyTitle : t.errorTitle}
+                </span>
                 <span>{errorMessage}</span>
               </div>
             )}

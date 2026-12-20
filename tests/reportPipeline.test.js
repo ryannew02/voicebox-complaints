@@ -224,10 +224,7 @@ describe('Unit tests: categoryClassifier, serverSecurity, voiceDecoder, reportSy
       assert.equal(res.discarded, true);
       assert.equal(res.code, 'OUT_OF_SCOPE_REPORT');
       assert.deepEqual(res.allowedCategories, ALLOWED_CATEGORY_LIST);
-      assert.match(res.error, /Water Outage/);
-      assert.match(res.error, /Low Water Pressure/);
-      assert.match(res.error, /Water Quality/);
-      assert.match(res.error, /Other Water Issue/);
+      assert.match(res.error, /OndaClara is only for water-related issues/i);
     }
   });
 
@@ -603,7 +600,7 @@ describe('HTTP integration tests: end-to-end submission, voice decoding, and rep
     assert.equal(badBody.discarded, true);
     assert.equal(badBody.code, 'OUT_OF_SCOPE_REPORT');
     assert.deepEqual(badBody.allowedCategories, ALLOWED_CATEGORY_LIST);
-    assert.match(badBody.error, /automatically discarded/i);
+    assert.match(badBody.error, /OndaClara is only for water-related issues/i);
   });
 
   it('excludes any legacy out-of-scope DB documents during POST /api/reports/summary processing', async () => {

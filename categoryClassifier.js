@@ -13,23 +13,16 @@ export const ALLOWED_CATEGORY_LIST = Object.freeze([
 
 export const ALLOWED_CATEGORIES = new Set(ALLOWED_CATEGORY_LIST);
 
-const LOCALIZED_CATEGORY_LISTS = {
-  en: 'Water Outage, Low Water Pressure, Water Quality, or Other Water Issue',
-  pt: 'Falta de Água, Baixa Pressão de Água, Qualidade da Água ou Outro Problema Hídrico',
-  es: 'Corte de Agua, Baja Presión de Agua, Calidad del Agua u Otro Problema de Agua',
-};
-
 export function formatOutOfScopeMessage(language = 'en') {
   const lang = language === 'pt' || language === 'es' ? language : 'en';
-  const list = LOCALIZED_CATEGORY_LISTS[lang];
 
   if (lang === 'pt') {
-    return `Este relato foi descartado automaticamente porque não corresponde a nenhuma das 4 categorias aceitas (${list}). Envie apenas problemas relacionados à água dentro dessas 4 categorias.`;
+    return 'A OndaClara é apenas para problemas relacionados à água. Por favor, envie um relato sobre um problema de água.';
   }
   if (lang === 'es') {
-    return `Este reporte fue descartado automáticamente porque no coincide con ninguna de las 4 categorías aceptadas (${list}). Envía únicamente problemas relacionados con el agua dentro de estas 4 categorías.`;
+    return 'OndaClara es solo para problemas relacionados con el agua. Por favor, envía un reporte sobre un problema de agua.';
   }
-  return `This report was automatically discarded because it does not match one of the 4 supported categories (${list}). Only water-related reports fitting these 4 categories are accepted.`;
+  return 'OndaClara is only for water-related issues. Please share a report about a water problem.';
 }
 
 export function stripDiacritics(text) {
