@@ -28,42 +28,42 @@
 - **Asymmetric Read / Write Pattern (CQRS-Lite):**
   - **Reads:** Direct browser-to-Firestore `onSnapshot` listeners with hard `request.query.limit` bounds in `firestore.rules`.
   - **Writes:** 100% of direct client writes are denied in `firestore.rules`; every mutation routes through `server.js` using `firebase-admin`.
-- **Privacy Partitioning:** Public board data (`/complaints`, `/complaints/{id}/mediaChunks`) is strictly separated from server-only ownership records (`/complaintOwners`).
+- **Zero-Identifier 30-Day Lifecycle:** Public board data (`/complaints`, `/complaints/{id}/mediaChunks`) stores zero `ownerId` or tracking tokens and automatically expires after 30 days (`expiresAt` native Firestore TTL + server purge job + 30-day read queries).
 
 ```mermaid
 flowchart TB
   User["Resident Browser (EN / PT / ES)"]
 
   subgraph Client["React 19 SPA (Vite 6)"]
-    Speech["Web Speech API (Local Transcription Only)"]
+    Speech["Web Speech API (Local Transcription + Read-Aloud)"]
     Canvas["Canvas Image Optimizer + XHR Progress"]
-    ReadSDK["Firebase Web SDK (Read-Only onSnapshot + Silent Anon Auth + App Check)"]
+    ReadSDK["Firebase Web SDK (30-Day Bounded onSnapshot + Google Sign-In + App Check)"]
   end
 
   subgraph CloudRun["Cloud Run: Express 4 Monolith (server.js)"]
     Guard["CSP + Security Headers + App Check Middleware"]
-    Val["serverSecurity.js (Allowlists, Exploit Filter, Magic Bytes)"]
+    Val["categoryClassifier.js & serverSecurity.js (4-Category Scope, Exploit Filter, Magic Bytes)"]
     RL["Atomic Sliding-Window IP Limiters + Honeypot"]
-    AI["voiceDecoder.js & reportSynthesizer.js (Built-In NLP/Analytics + Optional Gemini 2.5 Flash)"]
+    AI["voiceDecoder.js & reportSynthesizer.js"]
+    Purge["purgeExpiredComplaints (30-Day Retention Job)"]
     AdminSDK["Firebase Admin SDK (ADC)"]
   end
 
   subgraph Firestore["Cloud Firestore Enterprise (complaint-board-db)"]
-    Pub["/complaints & /mediaChunks (Bounded Public Read, Client Write Denied)"]
-    Priv["/complaintOwners (Client Read & Write Denied)"]
+    Pub["/complaints & /mediaChunks (Bounded Public Read, 30-Day TTL on expiresAt)"]
   end
 
   User --> Speech --> Client
   User --> Canvas --> Guard
-  Client --> ReadSDK -->|"Bounded Real-Time Read"| Pub
+  Client --> ReadSDK -->|"30-Day Real-Time Read"| Pub
   Guard --> Val --> RL --> AdminSDK
   RL --> AI
-  AdminSDK -->|"Atomic Batch Write / Delete"| Pub
-  AdminSDK -->|"ownerId + SHA-256 deleteCodeHash"| Priv
+  AdminSDK -->|"Atomic Batch Write (createdAt + expiresAt)"| Pub
+  Purge -->|"Delete > 30 Days"| Pub
 ```
 
 > **Speaker Notes:**  
-> Walk left-to-right across the diagram. Highlight *why* we chose an asymmetric read/write split instead of pure client-side Firestore or pure REST polling: residents still get instant real-time board updates via `onSnapshot`, while our Express gatekeeper enforces IP rate limiting, magic-byte file checks, honeypot trapping, and private ownership isolation that Firestore security rules alone cannot perform.
+> Walk left-to-right across the diagram. Highlight *why* we chose an asymmetric read/write split instead of pure client-side Firestore or pure REST polling: residents still get instant real-time board updates via `onSnapshot`, while our Express gatekeeper enforces IP rate limiting, allowlist-first 4-category scope validation, magic-byte file checks, honeypot trapping, and 30-day automatic expiration.
 
 ---
 
@@ -74,9 +74,9 @@ flowchart TB
 | **Frontend UI** | `react` `^19.0.0`, `react-dom` `^19.0.0`, `typescript` `^5.7.3` | Strict TypeScript (`strict: true`, `noUnusedLocals`) catches contract drift across multilingual UI and API payloads. |
 | **Build Tool** | `vite` `^6.1.1`, `@vitejs/plugin-react` `^4.3.4` | Fast ESM bundling (`dist/`) with dev proxy (`/api` → `127.0.0.1:8080`) and zero heavy framework overhead. |
 | **Backend Server** | `express` `^4.21.2`, `multer` `^2.5.0`, Node.js `22` ESM | Lightweight single-process API + static SPA host; `multer.memoryStorage()` parses binary multipart uploads without touching ephemeral container disk. |
-| **Database & Rules** | Cloud Firestore Enterprise (`firebase` `^11.4.0`, `firebase-admin` `^14.7.0`) | Real-time `onSnapshot` subscriptions for the public board, named DB isolation (`complaint-board-db`), and declarative read-only client rules. |
-| **Voice Input** | Browser Web Speech API (`SpeechRecognition`) | Free, zero-latency `en-US` / `pt-BR` / `es-ES` dictation with zero server audio ingestion—enforcing privacy by architecture. |
-| **AI Synthesis** | Hybrid Built-In NLP/Civic Engine + optional **Gemini 2.5 Flash** REST API | Guarantees 100% uptime on Starter Tier with zero API-key dependency while upgrading seamlessly to LLM synthesis when `GEMINI_API_KEY` is configured. |
+| **Database & Rules** | Cloud Firestore Enterprise (`firebase` `^11.4.0`, `firebase-admin` `^14.7.0`) | Real-time `onSnapshot` subscriptions, named DB isolation (`complaint-board-db`), native `expiresAt` TTL policies, and declarative read-only client rules. |
+| **Voice & Audio** | Browser Web Speech API (`SpeechRecognition` & `speechSynthesis`) | Free, zero-latency `en-US` / `pt-BR` / `es-ES` dictation and pictogram read-aloud audio with zero server audio ingestion. |
+| **Civic Synthesis** | Built-In NLP/Civic Engine + optional user-token **Gemini 2.5 Flash** | Zero developer-token burn on Starter Tier while supporting signed-in voice decoding and formal report synthesis. |
 | **Styling & Routing** | Custom CSS3 (`src/index.css`) + History API (`pushState`/`popstate`) | Zero extra runtime dependencies; CSS custom properties power per-category color tones and `@media print` PDF export. |
 
 > **Speaker Notes:**  
@@ -84,19 +84,18 @@ flowchart TB
 
 ---
 
-## Slide 4: Zero-Login Security & Privacy Architecture
+## Slide 4: Zero-Login Privacy & Automatic 30-Day Retention
 
-- **The Core Tension:** How do you let residents post with **zero sign-in**, allow them to **delete their own posts from any device**, and still prevent **cross-post tracking** and **spam floods**?
-- **Privacy Isolation (`/complaintOwners`):**
-  - Public `/complaints/{id}` and `/mediaChunks/{chunkId}` strip `ownerId` entirely—anonymous posts cannot be correlated by inspecting Firestore reads.
-  - Server-only `/complaintOwners/{id}` stores `{ ownerId, deleteCodeHash, createdAt }` and is blocked by `allow read, write: if false` in `firestore.rules`.
-- **Dual-Mode Deletion:**
-  1. **Same Browser:** Silent Firebase Anonymous Auth (`signInAnonymously()`) + `GET /api/my-complaints` enables one-click **Delete** without any login screen.
-  2. **Any Device:** Cryptographically random 12-char one-time code (`OC-XXXX-XXXX-XXXX`, unambiguous Crockford-style alphabet) shown once; server stores only its **SHA-256 hash** and verifies via `crypto.timingSafeEqual`.
-- **Graceful Degradation:** If Firebase Anonymous Auth isn't enabled in Console yet, `getOptionalAnonymousIdToken()` falls back cleanly to code-backed ownership so residents are never blocked.
+- **The Core Principle:** Maximize resident privacy and keep the board focused on current water conditions without storing user ownership tables or requiring deletion codes.
+- **Zero User Correlation:**
+  - Public `/complaints/{id}` and `/mediaChunks/{chunkId}` store zero `ownerId`, session UID, or secret code hashes—anonymous posts cannot be correlated across submissions.
+- **Three-Layer 30-Day Automatic Retention Lifecycle:**
+  1. **Native Firestore TTL Policy:** Every complaint and media chunk is stamped with `expiresAt = createdAt + 30 days` with Firestore TTL enabled on both `complaints` and `mediaChunks`.
+  2. **Immediate Read-Query Cutoffs:** Both client `subscribeToComplaints` (`where('createdAt', '>=', cutoff)` + live 60s expiry sweep) and server `POST /api/reports/summary` exclude reports older than 30 days to the exact millisecond.
+  3. **Automated Server Cleanup (`purgeExpiredComplaints`):** Startup, periodic, and throttled request-triggered sweeps delete expired complaints and their `mediaChunks` immediately without waiting for Firestore's 24–72h background TTL window.
 
 > **Speaker Notes:**  
-> This is one of the strongest architectural talking points. Most complaint apps either force OAuth login (killing adoption and trust) or leak `uid` on public documents (breaking anonymity). Splitting ownership into a client-denied collection paired with a one-time SHA-256 deletion code gives residents both convenience and cryptographic cross-device control.
+> Explain why we enforce 30-day retention at three layers instead of relying on Firestore TTL alone: native Firestore TTL guarantees eventual storage reclamation at the database level but can lag up to 72 hours. Pairing it with strict `createdAt >= now - 30d` read queries and an automated server purge job ensures expired posts vanish immediately in the UI while storage stays clean on scale-to-zero Cloud Run.
 
 ---
 
@@ -105,9 +104,9 @@ flowchart TB
 - **Atomic Sliding-Window IP Rate Limiting (`server.js`):**
   - Uses Express `app.set('trust proxy', 1)` (`req.ip`) rather than manually parsing the spoofable leftmost `X-Forwarded-For` entry.
   - **Atomic `consume()` / `release()`:** Reserves the rate-limit slot *before* async Firestore writes to eliminate concurrent burst bypasses, releasing only on 500 rollbacks.
-  - Tuned per endpoint: `POST /api/complaints` (5/hr), `DELETE` failed codes (15/15m), `POST /api/reports/summary` (15/hr), `POST /api/voice/decode` (25/hr).
+  - Tuned per endpoint: `POST /api/complaints` (5/hr), `POST /api/reports/summary` (15/hr), `POST /api/voice/decode` (25/hr).
 - **Invisible Bot Defense:**
-  - Off-screen `website` honeypot returns a plausible fake `201` + fake code without touching Firestore.
+  - Off-screen `website` honeypot returns a plausible fake `201` response without touching Firestore.
   - Firebase App Check (`ReCaptchaV3Provider` / `ReCaptchaEnterpriseProvider`) verifies `X-Firebase-AppCheck` tokens (`APP_CHECK_ENFORCED=true` for strict mode).
 - **Input Sanitization & Exploit Filtering (`serverSecurity.js`):**
   - Strict allowlists for water categories, languages, timeframes, and document IDs (`^[a-zA-Z0-9_-]{1,128}$` preventing path traversal).
@@ -180,25 +179,22 @@ flowchart TB
 
 | Endpoint | Method | Auth / Guards | Rate Limit | Responsibility |
 | :--- | :--- | :--- | :--- | :--- |
-| `/healthz` | `GET` | Public | None | Cloud Run health & App Check mode status |
-| `/api/complaints` | `POST` | Optional Anon Bearer + App Check + Honeypot | 5 / hr / IP (atomic) | Validate payload + magic bytes, write public doc + `mediaChunks` + private `complaintOwners`, return one-time code |
-| `/api/my-complaints` | `GET` | Required Anon Bearer + App Check | — | Return complaint IDs owned by caller's silent anonymous session |
-| `/api/complaints/:id` | `DELETE` | Anon Bearer UID **or** SHA-256 delete code + App Check | 15 failed codes / 15m / IP | Verify ownership or deletion code, batch-delete chunks, complaint, and owner record |
-| `/api/voice/decode` | `POST` | App Check | 25 / hr / IP | Decode plain-text voice transcript into water categories + redacted details |
-| `/api/reports/summary` | `POST` | App Check | 15 / hr / IP (+ 2m cache) | Synthesize formal EN/PT/ES water report for SABESP / government |
+| `/healthz` | `GET` | Public | None | Cloud Run health, App Check mode & 30-day retention config |
+| `/api/complaints` | `POST` | Zero-Login + App Check + Honeypot | 5 / hr / IP (atomic) | Validate 4-category scope + magic bytes, write public doc + `mediaChunks` with 30-day `expiresAt` TTL |
+| `/api/voice/decode` | `POST` | Google Sign-In Bearer + App Check | 25 / hr / IP | Decode plain-text voice transcript into 4 water categories + redacted details |
+| `/api/reports/summary` | `POST` | Google Sign-In Bearer + App Check | 15 / hr / IP (+ 2m cache) | Synthesize formal EN/PT/ES water report from active (≤ 30d) complaints |
 
 ### External Services & Platform Integrations
 
 | Service | Integration Point | Role |
 | :--- | :--- | :--- |
-| **Cloud Firestore Enterprise** | `src/complaintsService.ts` (read), `server.js` (write) | Named database `complaint-board-db` for real-time public feed, chunked media, and private ownership |
-| **Firebase Authentication** | `src/firebase.ts`, `server.js` | Silent Anonymous Auth (`signInAnonymously`) for same-browser post management |
+| **Cloud Firestore Enterprise** | `src/complaintsService.ts` (read), `server.js` (write & purge) | Named database `complaint-board-db` with native `expiresAt` TTL on `complaints` and `mediaChunks` |
+| **Firebase Authentication** | `src/firebase.ts`, `server.js` | Google Sign-In gating Voice Reporting and Community Report generation |
 | **Firebase App Check** | `src/firebase.ts`, `server.js` | Bot protection via reCAPTCHA v3 (Starter Tier compatible) or Enterprise |
-| **Gemini 2.5 Flash API** | `voiceDecoder.js`, `reportSynthesizer.js` | Optional LLM upgrade for voice decoding and civic report prose |
 | **Google Cloud Run** | `server.js`, `package.json` | Serverless container hosting (`nodejs22`, `--no-build`, `us-east1`) |
 
 > **Speaker Notes:**  
-> Point out how cleanly the API surface maps to security boundaries: every mutating or compute-heavy operation sits behind App Check + rate limiting on Express, while read-heavy public browsing offloads directly to Firestore's real-time infrastructure.
+> Point out how cleanly the API surface maps to security boundaries: every mutating or compute-heavy operation sits behind App Check + rate limiting on Express, while read-heavy public browsing offloads directly to Firestore's real-time 30-day bounded queries.
 
 ---
 
@@ -208,13 +204,13 @@ flowchart TB
 1. **In-Memory Rate Limiters & Cache vs. Horizontal Scaling:** Works reliably on Starter Tier (`--max=1`), but scaling beyond 1 Cloud Run instance requires moving state to Redis/Memorystore or Firestore TTL counters.
 2. **Firestore Chunked Media vs. Cloud Storage:** Eliminates Starter-Tier GCS dependencies, but large videos consume multiple Firestore document reads/writes and cannot stream via HTTP byte-range requests.
 3. **Browser Web Speech API Coverage:** Zero-cost and privacy-preserving, but unavailable on desktop Firefox (gracefully degrades to manual entry).
-4. **Monolithic Client Bundle & CSS:** Vite currently outputs a single ~779 KB JS bundle (~206 KB gzipped) and a ~2,505-line stylesheet; route-level code splitting isn't configured yet.
-5. **Pre-Launch Hardening Items:** Remove the temporary dev override delete code fallback in `serverSecurity.js` (move to Cloud Secret Manager), toggle Firebase Anonymous Auth ON in Console, and activate `VITE_RECAPTCHA_SITE_KEY` + `APP_CHECK_ENFORCED=true`.
+4. **Monolithic Client Bundle & CSS:** Vite currently outputs a single ~784 KB JS bundle (~207 KB gzipped); route-level code splitting isn't configured yet.
+5. **Pre-Launch Hardening Items:** Activate `VITE_RECAPTCHA_SITE_KEY` + `APP_CHECK_ENFORCED=true` once the production domain is registered in reCAPTCHA.
 
 ### Recommended Roadmap
-- **Phase 1 — Production Launch Hardening:** Enable Anonymous Auth & App Check reCAPTCHA v3, remove hardcoded dev override fallback, and add a `vitest` / Node test runner + ESLint script to `package.json` with GitHub Actions CI.
+- **Phase 1 — Production Launch Hardening:** Enable App Check reCAPTCHA v3 enforcement and wire `npm test` + `bun run typecheck` into GitHub Actions CI.
 - **Phase 2 — Performance & Geospatial Insight:** Lazy-load `/report` and `/about` routes (`React.lazy` + Vite `manualChunks`), and add optional neighborhood/area tagging (approximate only, never exact addresses) to power water-outage hotspot summaries.
-- **Phase 3 — Scale-Out Architecture (Post-Starter Tier Upgrade):** Migrate video/photo blobs to Cloud Storage with signed URLs, move rate-limiting/caching to Redis, store `GEMINI_API_KEY` & moderation secrets in Cloud Secret Manager, and enable multi-instance Cloud Run autoscaling.
+- **Phase 3 — Scale-Out Architecture (Post-Starter Tier Upgrade):** Migrate video/photo blobs to Cloud Storage with signed URLs, move rate-limiting/caching to Redis, and enable multi-instance Cloud Run autoscaling.
 
 > **Speaker Notes:**  
-> Close like a Staff Engineer: acknowledge every conscious shortcut we made to ship cleanly on GCP's free Starter Tier, and show that the codebase is already cleanly modularized (`serverSecurity.js`, `voiceDecoder.js`, `reportSynthesizer.js`, `complaintsService.ts`) so each Phase 1–3 upgrade is a localized swap rather than a rewrite.
+> Close like a Staff Engineer: acknowledge every conscious shortcut we made to ship cleanly on GCP's free Starter Tier, and show that the codebase is already cleanly modularized (`categoryClassifier.js`, `serverSecurity.js`, `voiceDecoder.js`, `reportSynthesizer.js`, `complaintsService.ts`) so each Phase 1–3 upgrade is a localized swap rather than a rewrite.

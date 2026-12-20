@@ -3,47 +3,44 @@ rules_version = '2';
 // Assumed Data Model:
 //   Collection: complaints (ID: server-generated document ID)
 //   Fields (public, PII-free, ownerId stripped to prevent cross-post correlation):
-//     - categories: list<string> (1..8 unique items from allowed utility/service enum)
+//     - categories: list<string> (1..4 unique items from ['Water Outage', 'Low Water Pressure', 'Water Quality', 'Other Water Issue'])
 //     - details: string (0..2000 chars)
 //     - media: list<map> (0..4 attachment metadata items: id, kind, mimeType, fileName, sizeBytes, chunkCount)
 //     - authorName: string (1..60 chars; "Anonymous" when isAnonymous == true; never email/PII)
 //     - isAnonymous: bool
 //     - createdAt: timestamp
+//     - expiresAt: timestamp (createdAt + 30 days; native Firestore TTL policy + server cleanup job)
 //
 //   Subcollection: complaints/{complaintId}/mediaChunks/{chunkId} (ID: "{mediaId}_{chunkIndex}")
 //   Fields (public media payloads, ownerId stripped):
-//     - complaintId: string
-//     - mediaId: string
-//     - chunkIndex: int
-//     - data: string (base64 payload chunk)
+//     - complaintId: string (1..128 chars)
+//     - mediaId: string (1..64 chars)
+//     - chunkIndex: int (0..29)
+//     - data: string (base64 payload chunk, 1..600000 chars)
 //     - createdAt: timestamp
-//
-//   Collection: complaintOwners (ID: matching {complaintId})
-//   Fields (server-only private ownership & deletion records, never exposed to clients):
-//     - ownerId: string (silent Firebase Anonymous Auth UID)
-//     - deleteCodeHash: string (SHA-256 hex digest of one-time deletion code)
-//     - createdAt: timestamp
+//     - expiresAt: timestamp (createdAt + 30 days; native Firestore TTL policy + server cleanup job)
 //
 // Access Matrix:
 //   Collection: complaints
-//     - get, list: public (explicitly requested public complaints board; PII-free and stripped of ownerId)
-//     - create, update, delete: denied to all clients (all writes validated, rate-limited, and executed server-side via Firebase Admin SDK in server.js)
+//     - get, list: public (explicitly requested public complaints board; PII-free, stripped of ownerId, bounded list limit <= 100)
+//     - create, update, delete: denied to all clients (all creates validated, rate-limited, and executed server-side via Firebase Admin SDK in server.js; all expirations handled automatically after 30 days)
 //   Subcollection: complaints/{complaintId}/mediaChunks
-//     - get, list: public (media attachments for public complaints board; PII-free)
-//     - create, update, delete: denied to all clients (server-side Admin SDK only)
-//   Collection: complaintOwners
-//     - read, write: denied to all clients (server-side Admin SDK only)
+//     - get, list: public (media attachments for public complaints board; PII-free, bounded list limit <= 50)
+//     - create, update, delete: denied to all clients (server-side Admin SDK & Firestore TTL only)
 //   All other paths: denied by default.
 
 service cloud.firestore {
   match /databases/{database}/documents {
     match /complaints/{complaintId} {
       // Public board explicitly requested by the user; no PII or ownerId is stored here.
+      // 30-day retention is enforced via client/server createdAt queries, server purge sweeps,
+      // and Firestore's native TTL policy on expiresAt (avoiding request.time clock-skew failures on live listeners).
       allow get: if true;
       allow list: if request.query.limit is int && request.query.limit <= 100;
 
-      // All creates, updates, and deletes are routed through server.js (Firebase Admin SDK)
-      // with IP rate limiting, honeypot/App Check verification, media validation, and owner/code checks.
+      // All creates are routed through server.js (Firebase Admin SDK) with IP rate limiting,
+      // honeypot/App Check verification, 4-category scope filtering, and magic-byte media validation.
+      // Client updates and manual deletes are disabled; reports expire automatically after 30 days.
       allow create, update, delete: if false;
 
       match /mediaChunks/{chunkId} {
@@ -52,11 +49,6 @@ service cloud.firestore {
         allow list: if request.query.limit is int && request.query.limit <= 50;
         allow create, update, delete: if false;
       }
-    }
-
-    match /complaintOwners/{complaintId} {
-      // Strictly server-only private ownership and SHA-256 deletion code records.
-      allow read, write: if false;
     }
 
     match /{document=**} {

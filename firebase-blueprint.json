@@ -2,7 +2,7 @@
   "entities": {
     "Complaint": {
       "title": "Complaint",
-      "description": "A public OndaClara water complaint document with water-only multiselect categories, optional details, and media metadata. Stripped of ownerId so anonymous posts cannot be correlated.",
+      "description": "A public OndaClara water complaint document with water-only multiselect categories, optional details, media metadata, and an automatic 30-day retention expiration timestamp. Stripped of ownerId so anonymous posts cannot be correlated.",
       "type": "object",
       "properties": {
         "categories": {
@@ -67,6 +67,11 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when the complaint was submitted."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Automatic 30-day retention expiration timestamp (createdAt + 30 days), backed by a Firestore TTL policy and server cleanup job."
         }
       },
       "required": [
@@ -75,46 +80,44 @@
         "media",
         "authorName",
         "isAnonymous",
-        "createdAt"
+        "createdAt",
+        "expiresAt"
       ]
     },
     "MediaChunk": {
       "title": "MediaChunk",
-      "description": "Base64-encoded chunk belonging to a photo or video attachment of a water complaint (written server-side only).",
+      "description": "Base64-encoded chunk belonging to a photo or video attachment of a water complaint (written server-side only, expires automatically after 30 days).",
       "type": "object",
       "properties": {
         "complaintId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "mediaId": { "type": "string", "minLength": 1, "maxLength": 64 },
         "chunkIndex": { "type": "integer", "minimum": 0, "maximum": 29 },
         "data": { "type": "string", "minLength": 1, "maxLength": 600000 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Automatic 30-day retention expiration timestamp (createdAt + 30 days)."
+        }
       },
-      "required": ["complaintId", "mediaId", "chunkIndex", "data", "createdAt"]
-    },
-    "ComplaintOwner": {
-      "title": "ComplaintOwner",
-      "description": "Server-only private ownership record mapping a complaintId to its silent anonymous UID and SHA-256 deletion code hash.",
-      "type": "object",
-      "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "deleteCodeHash": { "type": "string", "minLength": 64, "maxLength": 64 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["ownerId", "deleteCodeHash", "createdAt"]
+      "required": [
+        "complaintId",
+        "mediaId",
+        "chunkIndex",
+        "data",
+        "createdAt",
+        "expiresAt"
+      ]
     }
   },
   "firestore": {
     "/complaints/{complaintId}": {
       "schema": "Complaint",
-      "description": "Publicly readable collection of water complaints (read-only for clients; all creates/deletes handled by server.js via Admin SDK)."
+      "description": "Publicly readable collection of active water complaints (read-only for clients; created and expired after 30 days by server.js and Firestore TTL)."
     },
     "/complaints/{complaintId}/mediaChunks/{chunkId}": {
       "schema": "MediaChunk",
-      "description": "Publicly readable media chunks for complaint attachments (read-only for clients; written/deleted by server.js via Admin SDK)."
-    },
-    "/complaintOwners/{complaintId}": {
-      "schema": "ComplaintOwner",
-      "description": "Strictly server-only private ownership and SHA-256 deletion code hash records (denied to all clients)."
+      "description": "Publicly readable media chunks for complaint attachments (read-only for clients; written and expired after 30 days by server.js and Firestore TTL)."
     }
   }
 }

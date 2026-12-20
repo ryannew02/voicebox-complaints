@@ -6,7 +6,7 @@ import express from 'express';
 import { initializeApp } from 'firebase-admin/app';
 import { getAppCheck } from 'firebase-admin/app-check';
 import { getAuth } from 'firebase-admin/auth';
-import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import multer from 'multer';
 import { generateCommunityReport } from './reportSynthesizer.js';
 import {
@@ -17,10 +17,9 @@ import {
   MAX_TOTAL_MEDIA_BYTES,
   matchesMagicBytes,
   parseAndValidateComplaintPayload,
-  resolveDevOverrideCodeHash,
+  REPORT_RETENTION_DAYS,
+  REPORT_RETENTION_MS,
   sanitizeFileName,
-  validateComplaintId,
-  validateDeleteCodeInput,
   validateReportRequest,
   validateUserGeminiKey,
 } from './serverSecurity.js';
@@ -31,44 +30,86 @@ const __dirname = path.dirname(__filename);
 
 const COMPLAINTS_COLLECTION = 'complaints';
 const MEDIA_CHUNKS_SUBCOLLECTION = 'mediaChunks';
-const OWNERS_COLLECTION = 'complaintOwners';
+const LEGACY_OWNERS_COLLECTION = 'complaintOwners';
 
 const CHUNK_CHAR_SIZE = 500_000;
 
 const CREATE_RATE_LIMIT_MAX = 5;
 const CREATE_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
-const DELETE_CODE_FAIL_MAX = 15;
-const DELETE_CODE_FAIL_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-
 const REPORT_RATE_LIMIT_MAX = 15;
 const REPORT_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const REPORT_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
-const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const DEFAULT_PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const DEFAULT_PURGE_THROTTLE_MS = 15 * 60 * 1000; // 15 minutes
 
-function generateDeleteCode() {
-  const bytes = crypto.randomBytes(12);
-  let chars = '';
-  for (let i = 0; i < 12; i += 1) {
-    chars += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+function parseFirestoreDate(value) {
+  if (!value) return null;
+  if (value instanceof Timestamp) return value.toDate();
+  if (value instanceof Date) return value;
+  if (typeof value.toDate === 'function') return value.toDate();
+  if (typeof value.seconds === 'number') {
+    return new Date(value.seconds * 1000);
   }
-  return `OC-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+  return null;
 }
 
-function hashDeleteCode(normalizedCode) {
-  return crypto.createHash('sha256').update(normalizedCode).digest('hex');
-}
+/**
+ * Purges expired complaint documents (createdAt older than 30 days) along with
+ * their mediaChunks subcollection documents (and any legacy ownership doc).
+ * Works alongside Firestore's native TTL policy on `expiresAt` to ensure
+ * immediate cleanup without waiting for Firestore's 24-72h background reaper.
+ */
+export async function purgeExpiredComplaints(
+  adminDb,
+  { now = new Date(), batchSize = 50 } = {}
+) {
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const cutoffDate = new Date(nowDate.getTime() - REPORT_RETENTION_MS);
+  const cutoffTimestamp = Timestamp.fromDate(cutoffDate);
 
-function safeHexEqual(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
-    return false;
+  const expiredSnap = await adminDb
+    .collection(COMPLAINTS_COLLECTION)
+    .where('createdAt', '<', cutoffTimestamp)
+    .limit(batchSize)
+    .get();
+
+  if (!expiredSnap || expiredSnap.docs.length === 0) {
+    return { purgedCount: 0, cutoffIso: cutoffDate.toISOString() };
   }
-  try {
-    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
-  } catch {
-    return false;
+
+  const refsToDelete = [];
+  for (const docSnap of expiredSnap.docs) {
+    const complaintRef = adminDb
+      .collection(COMPLAINTS_COLLECTION)
+      .doc(docSnap.id);
+    const chunksSnap = await complaintRef
+      .collection(MEDIA_CHUNKS_SUBCOLLECTION)
+      .get();
+
+    for (const chunkDoc of chunksSnap.docs) {
+      refsToDelete.push(chunkDoc.ref);
+    }
+    refsToDelete.push(
+      adminDb.collection(LEGACY_OWNERS_COLLECTION).doc(docSnap.id)
+    );
+    refsToDelete.push(complaintRef);
   }
+
+  const BATCH_LIMIT = 400;
+  for (let i = 0; i < refsToDelete.length; i += BATCH_LIMIT) {
+    const batch = adminDb.batch();
+    for (const ref of refsToDelete.slice(i, i + BATCH_LIMIT)) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+
+  return {
+    purgedCount: expiredSnap.docs.length,
+    cutoffIso: cutoffDate.toISOString(),
+  };
 }
 
 function createSlidingWindowLimiter(maxRequests, windowMs) {
@@ -132,13 +173,6 @@ function createSlidingWindowLimiter(maxRequests, windowMs) {
       }
       return { allowed: true, retryAfterSec: 0 };
     },
-    record(key) {
-      const now = Date.now();
-      const cutoff = now - windowMs;
-      const recent = (store.get(key) || []).filter((t) => t > cutoff);
-      recent.push(now);
-      store.set(key, recent);
-    },
   };
 }
 
@@ -153,20 +187,17 @@ export function createApp({
   adminAuth,
   adminAppCheck,
   appCheckEnforced = process.env.APP_CHECK_ENFORCED === 'true',
-  devOverrideCodeHash = resolveDevOverrideCodeHash(process.env),
   createRateLimitMax = CREATE_RATE_LIMIT_MAX,
+  nowFn = () => new Date(),
+  purgeIntervalMs = DEFAULT_PURGE_INTERVAL_MS,
+  purgeThrottleMs = DEFAULT_PURGE_THROTTLE_MS,
   distDir = path.join(__dirname, 'dist'),
 } = {}) {
   const APP_CHECK_ENFORCED = Boolean(appCheckEnforced);
-  const DEV_OVERRIDE_DELETE_CODE_HASH = devOverrideCodeHash;
 
   const createPostLimiter = createSlidingWindowLimiter(
     createRateLimitMax,
     CREATE_RATE_LIMIT_WINDOW_MS
-  );
-  const deleteCodeFailLimiter = createSlidingWindowLimiter(
-    DELETE_CODE_FAIL_MAX,
-    DELETE_CODE_FAIL_WINDOW_MS
   );
   const reportLimiter = createSlidingWindowLimiter(
     REPORT_RATE_LIMIT_MAX,
@@ -174,6 +205,38 @@ export function createApp({
   );
   const voiceDecodeLimiter = createSlidingWindowLimiter(25, 60 * 60 * 1000);
   const reportCache = new Map();
+
+  let lastPurgeAttemptMs = 0;
+  let purgeInFlight = false;
+
+  function triggerBackgroundPurge() {
+    if (!adminDb || purgeInFlight) return;
+    const currentMs = nowFn().getTime();
+    if (currentMs - lastPurgeAttemptMs < purgeThrottleMs) {
+      return;
+    }
+    lastPurgeAttemptMs = currentMs;
+    purgeInFlight = true;
+    purgeExpiredComplaints(adminDb, { now: new Date(currentMs) })
+      .then(({ purgedCount }) => {
+        if (purgedCount > 0) {
+          reportCache.clear();
+        }
+      })
+      .catch((err) => {
+        console.warn('Background 30-day retention sweep warning:', err?.message || err);
+      })
+      .finally(() => {
+        purgeInFlight = false;
+      });
+  }
+
+  if (adminDb && purgeIntervalMs > 0) {
+    const retentionTimer = setInterval(() => {
+      triggerBackgroundPurge();
+    }, purgeIntervalMs);
+    retentionTimer.unref();
+  }
 
   async function verifyAppCheckMiddleware(req, res, next) {
     const token = req.header('X-Firebase-AppCheck');
@@ -194,21 +257,6 @@ export function createApp({
       return res.status(401).json({
         error: 'App verification failed. Please refresh the page and try again.',
       });
-    }
-  }
-
-  async function verifyOptionalBearerUid(req) {
-    const authHeader = req.header('Authorization') || '';
-    if (!authHeader.startsWith('Bearer ')) {
-      return null;
-    }
-    const idToken = authHeader.slice(7).trim();
-    if (!idToken) return null;
-    try {
-      const decoded = await adminAuth.verifyIdToken(idToken);
-      return decoded.uid || null;
-    } catch {
-      return null;
     }
   }
 
@@ -261,603 +309,442 @@ export function createApp({
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-app.use((_req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader(
-    'Permissions-Policy',
-    'camera=(), microphone=(self), geolocation=(), payment=()'
-  );
-  res.setHeader(
-    'Content-Security-Policy',
-    [
-      "default-src 'self'",
-      "script-src 'self' https://www.google.com https://www.gstatic.com https://apis.google.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' blob: data: https://www.google.com",
-      "media-src 'self' blob:",
-      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://www.google.com",
-      "frame-src https://www.google.com https://recaptcha.google.com https://*.firebaseapp.com",
-      "object-src 'none'",
-      "base-uri 'self'",
-      "frame-ancestors 'none'",
-    ].join('; ')
-  );
-  next();
-});
-
-app.use(express.json({ limit: '64kb' }));
-
-app.get('/healthz', (_req, res) => {
-  res.status(200).json({
-    status: 'ok',
-    brand: 'OndaClara',
-    appCheckEnforced: APP_CHECK_ENFORCED,
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(self), geolocation=(), payment=()'
+    );
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self' https://www.google.com https://www.gstatic.com https://apis.google.com",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' blob: data: https://www.google.com",
+        "media-src 'self' blob:",
+        "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://www.google.com",
+        "frame-src https://www.google.com https://recaptcha.google.com https://*.firebaseapp.com",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'",
+      ].join('; ')
+    );
+    next();
   });
-});
 
-// Return complaint IDs created by the caller's current Firebase session
-app.get('/api/my-complaints', verifyAppCheckMiddleware, async (req, res) => {
-  const uid = await verifyOptionalBearerUid(req);
-  if (!uid) {
-    return res.status(401).json({ error: 'Valid session token required.' });
-  }
+  app.use(express.json({ limit: '64kb' }));
 
-  try {
-    const ownersSnap = await adminDb
-      .collection(OWNERS_COLLECTION)
-      .where('ownerId', '==', uid)
-      .limit(200)
-      .get();
-
-    return res.status(200).json({
-      complaintIds: ownersSnap.docs.map((d) => d.id),
+  app.get('/healthz', (_req, res) => {
+    res.status(200).json({
+      status: 'ok',
+      brand: 'OndaClara',
+      appCheckEnforced: APP_CHECK_ENFORCED,
+      retentionDays: REPORT_RETENTION_DAYS,
     });
-  } catch (err) {
-    console.error('Error fetching owned complaints:', err);
-    return res.status(500).json({ error: 'Could not look up your posts.' });
-  }
-});
+  });
 
-// Decode a voice transcript into water categories and anonymized complaint details.
-// Locked behind Google Sign-In; any Gemini API call strictly uses the user's own API key.
-// No audio is ever uploaded, logged, or stored.
-app.post(
-  '/api/voice/decode',
-  verifyAppCheckMiddleware,
-  requireSignedInUserMiddleware,
-  async (req, res) => {
-    const clientIp = getClientIp(req);
-    const limitRes = voiceDecodeLimiter.consume(clientIp);
-    if (!limitRes.allowed) {
-      res.setHeader('Retry-After', String(limitRes.retryAfterSec));
-      return res.status(429).json({
-        error:
-          'Voice decoding rate limit reached. Please wait a moment and try again.',
-      });
-    }
-
-    const rawUserKey = req.header('X-User-Gemini-Key') || '';
-    const userGeminiKey = validateUserGeminiKey(rawUserKey);
-    if (userGeminiKey === false) {
-      voiceDecodeLimiter.release(clientIp, limitRes.token);
-      return res.status(400).json({
-        error: 'Invalid account token format.',
-      });
-    }
-
-    const rawLang =
-      typeof req.body?.language === 'string'
-        ? req.body.language.trim().toLowerCase()
-        : 'en';
-    const language = ALLOWED_LANGUAGES.has(rawLang) ? rawLang : 'en';
-    const transcript =
-      typeof req.body?.transcript === 'string' ? req.body.transcript : '';
-
-    try {
-      const result = await decodeVoiceComplaint({
-        transcript,
-        language,
-        userGeminiKey,
-      });
-      if (!result.ok) {
-        if (result.discarded) {
-          voiceDecodeLimiter.release(clientIp, limitRes.token);
-          return res.status(result.status).json({
-            discarded: true,
-            code: result.code,
-            allowedCategories: result.allowedCategories,
-            error: result.error,
-          });
-        }
-        return res.status(result.status).json({ error: result.error });
-      }
-      return res.status(200).json(result.data);
-    } catch (err) {
-      console.error('Voice decode error:', err);
-      voiceDecodeLimiter.release(clientIp, limitRes.token);
-      return res.status(500).json({
-        error: 'Could not decode your voice report right now. Please try again.',
-      });
-    }
-  }
-);
-
-// Generate a community water report for SABESP / government officials.
-// Locked behind Google Sign-In; any AI request strictly uses the user's own session token.
-app.post(
-  '/api/reports/summary',
-  verifyAppCheckMiddleware,
-  requireSignedInUserMiddleware,
-  async (req, res) => {
-    const parsedReq = validateReportRequest(req.body);
-    if (!parsedReq.ok) {
-      return res.status(parsedReq.status).json({ error: parsedReq.error });
-    }
-
-    const rawUserKey = req.header('X-User-Gemini-Key') || '';
-    const userGeminiKey = validateUserGeminiKey(rawUserKey);
-    if (userGeminiKey === false) {
-      return res.status(400).json({
-        error: 'Invalid account token format.',
-      });
-    }
-
-    const clientIp = getClientIp(req);
-    const limitRes = reportLimiter.consume(clientIp);
-    if (!limitRes.allowed) {
-      res.setHeader('Retry-After', String(limitRes.retryAfterSec));
-      return res.status(429).json({
-        error:
-          'Report generation rate limit reached. Please wait before requesting another summary.',
-      });
-    }
-
-    const { language, timeframe } = parsedReq.data;
-
-    try {
-      let queryRef = adminDb
-        .collection(COMPLAINTS_COLLECTION)
-        .orderBy('createdAt', 'desc');
-
-      if (timeframe === '7d' || timeframe === '30d') {
-        const days = timeframe === '7d' ? 7 : 30;
-        const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-        queryRef = queryRef.where(
-          'createdAt',
-          '>=',
-          Timestamp.fromDate(sinceDate)
-        );
-      }
-
-      const snap = await queryRef.limit(200).get();
-      const complaints = snap.docs.map((docSnap) => {
-        const data = docSnap.data();
-        let createdAt = null;
-        if (data.createdAt instanceof Timestamp) {
-          createdAt = data.createdAt.toDate();
-        } else if (data.createdAt instanceof Date) {
-          createdAt = data.createdAt;
-        } else if (
-          data.createdAt &&
-          typeof data.createdAt.seconds === 'number'
-        ) {
-          createdAt = new Date(data.createdAt.seconds * 1000);
-        }
-        return {
-          id: docSnap.id,
-          categories: Array.isArray(data.categories)
-            ? data.categories
-            : typeof data.category === 'string'
-              ? [data.category]
-              : [],
-          details:
-            typeof data.details === 'string'
-              ? data.details
-              : typeof data.body === 'string'
-                ? data.body
-                : '',
-          media: Array.isArray(data.media) ? data.media : [],
-          createdAt,
-        };
-      });
-
-      const latestId = complaints[0]?.id || 'empty';
-      const cacheKey = `${language}:${timeframe}:${complaints.length}:${latestId}`;
-
-      // Only serve shared cache when no personal session token is supplied
-      if (!userGeminiKey) {
-        const cached = reportCache.get(cacheKey);
-        if (cached && cached.expiresAt > Date.now()) {
-          return res.status(200).json(cached.payload);
-        }
-      }
-
-      const result = await generateCommunityReport({
-        complaints,
-        language,
-        timeframe,
-        userGeminiKey,
-      });
-
-      if (!result.ok) {
-        return res.status(result.status).json({ error: result.error });
-      }
-
-      if (!userGeminiKey) {
-        reportCache.set(cacheKey, {
-          expiresAt: Date.now() + REPORT_CACHE_TTL_MS,
-          payload: result.data,
-        });
-        if (reportCache.size > 30) {
-          const oldestKey = reportCache.keys().next().value;
-          if (oldestKey) reportCache.delete(oldestKey);
-        }
-      }
-
-      return res.status(200).json(result.data);
-    } catch (err) {
-      console.error('Failed to generate community water report:', err);
-      reportLimiter.release(clientIp, limitRes.token);
-      return res.status(500).json({
-        error:
-          'Could not generate the community report right now. Please try again.',
-      });
-    }
-  }
-);
-
-// Create a new public water complaint (rate-limited, honeypot-checked, validated, privacy-hardened)
-app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
-  upload.array('media', MAX_MEDIA_FILES)(req, res, async (uploadErr) => {
-    if (uploadErr) {
-      if (uploadErr instanceof multer.MulterError) {
-        if (uploadErr.code === 'LIMIT_FILE_SIZE') {
-          return res.status(413).json({
-            error: 'Uploaded media exceeds the 10 MB total limit per post.',
-          });
-        }
-        if (uploadErr.code === 'LIMIT_FILE_COUNT') {
-          return res.status(400).json({
-            error: `You can attach up to ${MAX_MEDIA_FILES} photos or videos per complaint.`,
-          });
-        }
-      }
-      return res.status(400).json({
-        error: uploadErr.message || 'Invalid upload payload.',
-      });
-    }
-
-    // 1. Invisible honeypot trap: silently accept and discard bot submissions
-    const honeypot =
-      typeof req.body?.website === 'string' ? req.body.website.trim() : '';
-    if (honeypot.length > 0) {
-      return res.status(201).json({
-        id: `oc_${crypto.randomBytes(6).toString('hex')}`,
-        deleteCode: generateDeleteCode(),
-      });
-    }
-
-    // 2. Pre-check IP rate limit: max 5 complaints per IP per hour
-    const clientIp = getClientIp(req);
-    const limitStatus = createPostLimiter.check(clientIp);
-    if (!limitStatus.allowed) {
-      res.setHeader('Retry-After', String(limitStatus.retryAfterSec));
-      return res.status(429).json({
-        error:
-          'Rate limit reached: you can submit up to 5 complaints per hour from this network. Please try again later.',
-      });
-    }
-
-    // 3. Verify silent Firebase Anonymous Auth ID token if provided (reject forged tokens)
-    const hasAuthHeader = Boolean(req.header('Authorization'));
-    const uid = await verifyOptionalBearerUid(req);
-    if (hasAuthHeader && !uid) {
-      return res.status(401).json({
-        error:
-          'Could not verify your anonymous session. Please refresh the page and try again.',
-      });
-    }
-
-    // 4. Strictly parse & validate text fields against the 4 allowed categories, scope rules, & exploit patterns
-    const validated = parseAndValidateComplaintPayload(req.body);
-    if (!validated.ok) {
-      if (validated.discarded) {
-        return res.status(validated.status).json({
-          discarded: true,
-          code: validated.code,
-          allowedCategories: validated.allowedCategories,
-          error: validated.error,
+  // Decode a voice transcript into water categories and anonymized complaint details.
+  // Locked behind Google Sign-In; any AI request strictly uses the user's own session token.
+  // No audio is ever uploaded, logged, or stored.
+  app.post(
+    '/api/voice/decode',
+    verifyAppCheckMiddleware,
+    requireSignedInUserMiddleware,
+    async (req, res) => {
+      const clientIp = getClientIp(req);
+      const limitRes = voiceDecodeLimiter.consume(clientIp);
+      if (!limitRes.allowed) {
+        res.setHeader('Retry-After', String(limitRes.retryAfterSec));
+        return res.status(429).json({
+          error:
+            'Voice decoding rate limit reached. Please wait a moment and try again.',
         });
       }
-      return res.status(validated.status).json({ error: validated.error });
-    }
-    const { categories, details, isAnonymous, authorName } = validated.data;
 
-    // 5. Validate uploaded media files (MIME, magic bytes, 10MB total cap)
-    const uploadedFiles = Array.isArray(req.files) ? req.files : [];
-    if (uploadedFiles.length > MAX_MEDIA_FILES) {
-      return res.status(400).json({
-        error: `You can attach up to ${MAX_MEDIA_FILES} photos or videos per complaint.`,
-      });
-    }
-
-    let totalMediaBytes = 0;
-    const preparedMedia = [];
-
-    for (const file of uploadedFiles) {
-      const mimeType = file.mimetype;
-      const isImage = ALLOWED_IMAGE_MIMES.has(mimeType);
-      const isVideo = ALLOWED_VIDEO_MIMES.has(mimeType);
-
-      if (!isImage && !isVideo) {
+      const rawUserKey = req.header('X-User-Gemini-Key') || '';
+      const userGeminiKey = validateUserGeminiKey(rawUserKey);
+      if (userGeminiKey === false) {
+        voiceDecodeLimiter.release(clientIp, limitRes.token);
         return res.status(400).json({
-          error: `Unsupported file type "${mimeType}". Only JPG, PNG, WebP, GIF images and MP4, WebM, MOV videos are allowed.`,
+          error: 'Invalid account token format.',
         });
       }
 
-      if (!file.buffer || file.buffer.length === 0) {
-        return res.status(400).json({ error: 'Empty media file uploaded.' });
-      }
+      const rawLang =
+        typeof req.body?.language === 'string'
+          ? req.body.language.trim().toLowerCase()
+          : 'en';
+      const language = ALLOWED_LANGUAGES.has(rawLang) ? rawLang : 'en';
+      const transcript =
+        typeof req.body?.transcript === 'string' ? req.body.transcript : '';
 
-      totalMediaBytes += file.buffer.length;
-      if (totalMediaBytes > MAX_TOTAL_MEDIA_BYTES) {
-        return res.status(413).json({
-          error: 'Total media attachments exceed the 10 MB limit per post.',
-        });
-      }
-
-      if (!matchesMagicBytes(file.buffer, mimeType)) {
-        return res.status(400).json({
-          error: `File "${sanitizeFileName(file.originalname)}" does not match its declared ${mimeType} format.`,
-        });
-      }
-
-      const mediaId = crypto.randomBytes(10).toString('hex');
-      const base64 = file.buffer.toString('base64');
-      const chunks = [];
-      for (let i = 0; i < base64.length; i += CHUNK_CHAR_SIZE) {
-        chunks.push(base64.slice(i, i + CHUNK_CHAR_SIZE));
-      }
-
-      preparedMedia.push({
-        meta: {
-          id: mediaId,
-          kind: isImage ? 'image' : 'video',
-          mimeType,
-          fileName: sanitizeFileName(file.originalname),
-          sizeBytes: file.buffer.length,
-          chunkCount: chunks.length,
-        },
-        chunks,
-      });
-    }
-
-    // 6. Atomically reserve rate-limit slot before async Firestore writes
-    const rateReservation = createPostLimiter.consume(clientIp);
-    if (!rateReservation.allowed) {
-      res.setHeader('Retry-After', String(rateReservation.retryAfterSec));
-      return res.status(429).json({
-        error:
-          'Rate limit reached: you can submit up to 5 complaints per hour from this network. Please try again later.',
-      });
-    }
-
-    // 7. Persist public complaint (no ownerId!), mediaChunks, and private owner record
-    const deleteCode = generateDeleteCode();
-    const normalizedCode = validateDeleteCodeInput(deleteCode);
-    const deleteCodeHash = hashDeleteCode(normalizedCode);
-    const complaintRef = adminDb.collection(COMPLAINTS_COLLECTION).doc();
-    const complaintId = complaintRef.id;
-    const ownerRef = adminDb.collection(OWNERS_COLLECTION).doc(complaintId);
-
-    const writtenChunkRefs = [];
-    try {
-      const timestamp = FieldValue.serverTimestamp();
-
-      const initBatch = adminDb.batch();
-      initBatch.set(complaintRef, {
-        categories,
-        details,
-        media: preparedMedia.map((m) => m.meta),
-        authorName,
-        isAnonymous,
-        createdAt: timestamp,
-      });
-      initBatch.set(ownerRef, {
-        ownerId: uid || null,
-        deleteCodeHash,
-        createdAt: timestamp,
-      });
-      await initBatch.commit();
-
-      const allChunks = [];
-      for (const item of preparedMedia) {
-        item.chunks.forEach((chunkData, chunkIndex) => {
-          allChunks.push({
-            mediaId: item.meta.id,
-            chunkIndex,
-            data: chunkData,
-          });
-        });
-      }
-
-      const CHUNKS_PER_BATCH = 5;
-      for (let i = 0; i < allChunks.length; i += CHUNKS_PER_BATCH) {
-        const slice = allChunks.slice(i, i + CHUNKS_PER_BATCH);
-        const batch = adminDb.batch();
-        for (const chunk of slice) {
-          const chunkRef = complaintRef
-            .collection(MEDIA_CHUNKS_SUBCOLLECTION)
-            .doc(`${chunk.mediaId}_${chunk.chunkIndex}`);
-          batch.set(chunkRef, {
-            complaintId,
-            mediaId: chunk.mediaId,
-            chunkIndex: chunk.chunkIndex,
-            data: chunk.data,
-            createdAt: FieldValue.serverTimestamp(),
-          });
-          writtenChunkRefs.push(chunkRef);
-        }
-        await batch.commit();
-      }
-
-      // Invalidate cached report summaries when a new complaint is added
-      reportCache.clear();
-
-      return res.status(201).json({
-        id: complaintId,
-        deleteCode,
-      });
-    } catch (err) {
-      console.error('Failed to persist complaint:', err);
-      createPostLimiter.release(clientIp, rateReservation.token);
       try {
-        for (const ref of writtenChunkRefs) {
-          await ref.delete().catch(() => undefined);
+        const result = await decodeVoiceComplaint({
+          transcript,
+          language,
+          userGeminiKey,
+        });
+        if (!result.ok) {
+          if (result.discarded) {
+            voiceDecodeLimiter.release(clientIp, limitRes.token);
+            return res.status(result.status).json({
+              discarded: true,
+              code: result.code,
+              allowedCategories: result.allowedCategories,
+              error: result.error,
+            });
+          }
+          return res.status(result.status).json({ error: result.error });
         }
-        await complaintRef.delete().catch(() => undefined);
-        await ownerRef.delete().catch(() => undefined);
-      } catch {
-        // Ignore rollback errors
-      }
-      return res.status(500).json({
-        error: 'Could not save your complaint right now. Please try again.',
-      });
-    }
-  });
-});
-
-// Delete a complaint via same-browser anonymous UID OR one-time deletion code
-app.delete('/api/complaints/:id', verifyAppCheckMiddleware, async (req, res) => {
-  const complaintId = validateComplaintId(req.params.id);
-  if (!complaintId) {
-    return res.status(400).json({ error: 'Invalid complaint ID.' });
-  }
-
-  const clientIp = getClientIp(req);
-  const rawCode =
-    typeof req.body?.deleteCode === 'string'
-      ? req.body.deleteCode
-      : req.header('X-Delete-Code') || '';
-  const hasCodeInput = rawCode.trim().length > 0;
-  const normalizedCode = hasCodeInput ? validateDeleteCodeInput(rawCode) : null;
-
-  if (hasCodeInput) {
-    const codeLimit = deleteCodeFailLimiter.check(clientIp);
-    if (!codeLimit.allowed) {
-      res.setHeader('Retry-After', String(codeLimit.retryAfterSec));
-      return res.status(429).json({
-        error: 'Too many failed deletion code attempts. Please try again later.',
-      });
-    }
-    if (!normalizedCode) {
-      deleteCodeFailLimiter.record(clientIp);
-      return res.status(403).json({
-        error: 'Incorrect deletion code format for this complaint.',
-      });
-    }
-  }
-
-  try {
-    const complaintRef = adminDb.collection(COMPLAINTS_COLLECTION).doc(complaintId);
-    const ownerRef = adminDb.collection(OWNERS_COLLECTION).doc(complaintId);
-
-    const [complaintSnap, ownerSnap] = await Promise.all([
-      complaintRef.get(),
-      ownerRef.get(),
-    ]);
-
-    if (!complaintSnap.exists) {
-      return res.status(404).json({ error: 'Complaint not found.' });
-    }
-
-    const ownerData = ownerSnap.exists ? ownerSnap.data() : null;
-    const expectedOwnerId =
-      typeof ownerData?.ownerId === 'string' ? ownerData.ownerId : null;
-    const expectedCodeHash =
-      typeof ownerData?.deleteCodeHash === 'string'
-        ? ownerData.deleteCodeHash
-        : null;
-
-    let authorized = false;
-
-    // Option A: Same-browser silent Anonymous Auth UID match
-    const callerUid = await verifyOptionalBearerUid(req);
-    if (callerUid && expectedOwnerId && callerUid === expectedOwnerId) {
-      authorized = true;
-    }
-
-    // Option B: Cross-device one-time secret deletion code OR configured dev override code (SHA-256)
-    if (!authorized && normalizedCode) {
-      const candidateHash = hashDeleteCode(normalizedCode);
-      if (expectedCodeHash && safeHexEqual(candidateHash, expectedCodeHash)) {
-        authorized = true;
-      } else if (
-        DEV_OVERRIDE_DELETE_CODE_HASH &&
-        safeHexEqual(candidateHash, DEV_OVERRIDE_DELETE_CODE_HASH)
-      ) {
-        authorized = true;
-      }
-      if (!authorized) {
-        deleteCodeFailLimiter.record(clientIp);
-        return res.status(403).json({
-          error: 'Incorrect deletion code for this complaint.',
+        return res.status(200).json(result.data);
+      } catch (err) {
+        console.error('Voice decode error:', err);
+        voiceDecodeLimiter.release(clientIp, limitRes.token);
+        return res.status(500).json({
+          error: 'Could not decode your voice report right now. Please try again.',
         });
       }
     }
+  );
 
-    if (!authorized) {
-      return res.status(403).json({
-        error:
-          'You are not authorized to delete this complaint. If you are on a different device, use your deletion code.',
-      });
-    }
-
-    const chunksSnap = await complaintRef
-      .collection(MEDIA_CHUNKS_SUBCOLLECTION)
-      .get();
-
-    const refsToDelete = [
-      ...chunksSnap.docs.map((d) => d.ref),
-      complaintRef,
-      ...(ownerSnap.exists ? [ownerRef] : []),
-    ];
-
-    const BATCH_LIMIT = 400;
-    for (let i = 0; i < refsToDelete.length; i += BATCH_LIMIT) {
-      const batch = adminDb.batch();
-      for (const ref of refsToDelete.slice(i, i + BATCH_LIMIT)) {
-        batch.delete(ref);
+  // Generate a community water report for SABESP / government officials.
+  // Locked behind Google Sign-In; strictly bounded to the 30-day active retention window.
+  app.post(
+    '/api/reports/summary',
+    verifyAppCheckMiddleware,
+    requireSignedInUserMiddleware,
+    async (req, res) => {
+      const parsedReq = validateReportRequest(req.body);
+      if (!parsedReq.ok) {
+        return res.status(parsedReq.status).json({ error: parsedReq.error });
       }
-      await batch.commit();
+
+      const rawUserKey = req.header('X-User-Gemini-Key') || '';
+      const userGeminiKey = validateUserGeminiKey(rawUserKey);
+      if (userGeminiKey === false) {
+        return res.status(400).json({
+          error: 'Invalid account token format.',
+        });
+      }
+
+      const clientIp = getClientIp(req);
+      const limitRes = reportLimiter.consume(clientIp);
+      if (!limitRes.allowed) {
+        res.setHeader('Retry-After', String(limitRes.retryAfterSec));
+        return res.status(429).json({
+          error:
+            'Report generation rate limit reached. Please wait before requesting another summary.',
+        });
+      }
+
+      const { language, timeframe } = parsedReq.data;
+      const nowDate = nowFn();
+      const nowMs = nowDate.getTime();
+      const windowDays = timeframe === '7d' ? 7 : REPORT_RETENTION_DAYS;
+      const sinceDate = new Date(nowMs - windowDays * 24 * 60 * 60 * 1000);
+
+      triggerBackgroundPurge();
+
+      try {
+        const snap = await adminDb
+          .collection(COMPLAINTS_COLLECTION)
+          .where('createdAt', '>=', Timestamp.fromDate(sinceDate))
+          .orderBy('createdAt', 'desc')
+          .limit(200)
+          .get();
+
+        const complaints = snap.docs.map((docSnap) => {
+          const data = docSnap.data();
+          return {
+            id: docSnap.id,
+            categories: Array.isArray(data.categories)
+              ? data.categories
+              : typeof data.category === 'string'
+                ? [data.category]
+                : [],
+            details:
+              typeof data.details === 'string'
+                ? data.details
+                : typeof data.body === 'string'
+                  ? data.body
+                  : '',
+            media: Array.isArray(data.media) ? data.media : [],
+            createdAt: parseFirestoreDate(data.createdAt),
+            expiresAt: parseFirestoreDate(data.expiresAt),
+          };
+        });
+
+        const latestId = complaints[0]?.id || 'empty';
+        const cacheKey = `${language}:${timeframe}:${complaints.length}:${latestId}`;
+
+        // Only serve shared cache when no personal session token is supplied
+        if (!userGeminiKey) {
+          const cached = reportCache.get(cacheKey);
+          if (cached && cached.expiresAt > nowMs) {
+            return res.status(200).json(cached.payload);
+          }
+        }
+
+        const result = await generateCommunityReport({
+          complaints,
+          language,
+          timeframe,
+          userGeminiKey,
+          nowMs,
+        });
+
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+
+        if (!userGeminiKey) {
+          reportCache.set(cacheKey, {
+            expiresAt: nowMs + REPORT_CACHE_TTL_MS,
+            payload: result.data,
+          });
+          if (reportCache.size > 30) {
+            const oldestKey = reportCache.keys().next().value;
+            if (oldestKey) reportCache.delete(oldestKey);
+          }
+        }
+
+        return res.status(200).json(result.data);
+      } catch (err) {
+        console.error('Failed to generate community water report:', err);
+        reportLimiter.release(clientIp, limitRes.token);
+        return res.status(500).json({
+          error:
+            'Could not generate the community report right now. Please try again.',
+        });
+      }
     }
+  );
 
-    reportCache.clear();
-    return res.status(200).json({ deleted: true, id: complaintId });
-  } catch (err) {
-    console.error('Error deleting complaint:', err);
-    return res.status(500).json({
-      error: 'Could not delete this complaint right now. Please try again.',
+  // Create a new public water complaint (rate-limited, honeypot-checked, validated, 30-day automatic lifecycle)
+  app.post('/api/complaints', verifyAppCheckMiddleware, (req, res) => {
+    upload.array('media', MAX_MEDIA_FILES)(req, res, async (uploadErr) => {
+      if (uploadErr) {
+        if (uploadErr instanceof multer.MulterError) {
+          if (uploadErr.code === 'LIMIT_FILE_SIZE') {
+            return res.status(413).json({
+              error: 'Uploaded media exceeds the 10 MB total limit per post.',
+            });
+          }
+          if (uploadErr.code === 'LIMIT_FILE_COUNT') {
+            return res.status(400).json({
+              error: `You can attach up to ${MAX_MEDIA_FILES} photos or videos per complaint.`,
+            });
+          }
+        }
+        return res.status(400).json({
+          error: uploadErr.message || 'Invalid upload payload.',
+        });
+      }
+
+      const nowDate = nowFn();
+      const expiresAtDate = new Date(nowDate.getTime() + REPORT_RETENTION_MS);
+
+      // 1. Invisible honeypot trap: silently accept and discard bot submissions
+      const honeypot =
+        typeof req.body?.website === 'string' ? req.body.website.trim() : '';
+      if (honeypot.length > 0) {
+        return res.status(201).json({
+          id: `oc_${crypto.randomBytes(6).toString('hex')}`,
+          expiresAt: expiresAtDate.toISOString(),
+          retentionDays: REPORT_RETENTION_DAYS,
+        });
+      }
+
+      // 2. Pre-check IP rate limit: max 5 complaints per IP per hour
+      const clientIp = getClientIp(req);
+      const limitStatus = createPostLimiter.check(clientIp);
+      if (!limitStatus.allowed) {
+        res.setHeader('Retry-After', String(limitStatus.retryAfterSec));
+        return res.status(429).json({
+          error:
+            'Rate limit reached: you can submit up to 5 complaints per hour from this network. Please try again later.',
+        });
+      }
+
+      // 3. Strictly parse & validate text fields against the 4 allowed categories, scope rules, & exploit patterns
+      const validated = parseAndValidateComplaintPayload(req.body);
+      if (!validated.ok) {
+        if (validated.discarded) {
+          return res.status(validated.status).json({
+            discarded: true,
+            code: validated.code,
+            allowedCategories: validated.allowedCategories,
+            error: validated.error,
+          });
+        }
+        return res.status(validated.status).json({ error: validated.error });
+      }
+      const { categories, details, isAnonymous, authorName } = validated.data;
+
+      // 4. Validate uploaded media files (MIME, magic bytes, 10MB total cap)
+      const uploadedFiles = Array.isArray(req.files) ? req.files : [];
+      if (uploadedFiles.length > MAX_MEDIA_FILES) {
+        return res.status(400).json({
+          error: `You can attach up to ${MAX_MEDIA_FILES} photos or videos per complaint.`,
+        });
+      }
+
+      let totalMediaBytes = 0;
+      const preparedMedia = [];
+
+      for (const file of uploadedFiles) {
+        const mimeType = file.mimetype;
+        const isImage = ALLOWED_IMAGE_MIMES.has(mimeType);
+        const isVideo = ALLOWED_VIDEO_MIMES.has(mimeType);
+
+        if (!isImage && !isVideo) {
+          return res.status(400).json({
+            error: `Unsupported file type "${mimeType}". Only JPG, PNG, WebP, GIF images and MP4, WebM, MOV videos are allowed.`,
+          });
+        }
+
+        if (!file.buffer || file.buffer.length === 0) {
+          return res.status(400).json({ error: 'Empty media file uploaded.' });
+        }
+
+        totalMediaBytes += file.buffer.length;
+        if (totalMediaBytes > MAX_TOTAL_MEDIA_BYTES) {
+          return res.status(413).json({
+            error: 'Total media attachments exceed the 10 MB limit per post.',
+          });
+        }
+
+        if (!matchesMagicBytes(file.buffer, mimeType)) {
+          return res.status(400).json({
+            error: `File "${sanitizeFileName(file.originalname)}" does not match its declared ${mimeType} format.`,
+          });
+        }
+
+        const mediaId = crypto.randomBytes(10).toString('hex');
+        const base64 = file.buffer.toString('base64');
+        const chunks = [];
+        for (let i = 0; i < base64.length; i += CHUNK_CHAR_SIZE) {
+          chunks.push(base64.slice(i, i + CHUNK_CHAR_SIZE));
+        }
+
+        preparedMedia.push({
+          meta: {
+            id: mediaId,
+            kind: isImage ? 'image' : 'video',
+            mimeType,
+            fileName: sanitizeFileName(file.originalname),
+            sizeBytes: file.buffer.length,
+            chunkCount: chunks.length,
+          },
+          chunks,
+        });
+      }
+
+      // 5. Atomically reserve rate-limit slot before async Firestore writes
+      const rateReservation = createPostLimiter.consume(clientIp);
+      if (!rateReservation.allowed) {
+        res.setHeader('Retry-After', String(rateReservation.retryAfterSec));
+        return res.status(429).json({
+          error:
+            'Rate limit reached: you can submit up to 5 complaints per hour from this network. Please try again later.',
+        });
+      }
+
+      // 6. Persist public complaint (no ownerId, no delete code) + mediaChunks with 30-day TTL timestamp
+      const complaintRef = adminDb.collection(COMPLAINTS_COLLECTION).doc();
+      const complaintId = complaintRef.id;
+      const createdAtTimestamp = Timestamp.fromDate(nowDate);
+      const expiresAtTimestamp = Timestamp.fromDate(expiresAtDate);
+
+      const writtenChunkRefs = [];
+      try {
+        const initBatch = adminDb.batch();
+        initBatch.set(complaintRef, {
+          categories,
+          details,
+          media: preparedMedia.map((m) => m.meta),
+          authorName,
+          isAnonymous,
+          createdAt: createdAtTimestamp,
+          expiresAt: expiresAtTimestamp,
+        });
+        await initBatch.commit();
+
+        const allChunks = [];
+        for (const item of preparedMedia) {
+          item.chunks.forEach((chunkData, chunkIndex) => {
+            allChunks.push({
+              mediaId: item.meta.id,
+              chunkIndex,
+              data: chunkData,
+            });
+          });
+        }
+
+        const CHUNKS_PER_BATCH = 5;
+        for (let i = 0; i < allChunks.length; i += CHUNKS_PER_BATCH) {
+          const slice = allChunks.slice(i, i + CHUNKS_PER_BATCH);
+          const batch = adminDb.batch();
+          for (const chunk of slice) {
+            const chunkRef = complaintRef
+              .collection(MEDIA_CHUNKS_SUBCOLLECTION)
+              .doc(`${chunk.mediaId}_${chunk.chunkIndex}`);
+            batch.set(chunkRef, {
+              complaintId,
+              mediaId: chunk.mediaId,
+              chunkIndex: chunk.chunkIndex,
+              data: chunk.data,
+              createdAt: createdAtTimestamp,
+              expiresAt: expiresAtTimestamp,
+            });
+            writtenChunkRefs.push(chunkRef);
+          }
+          await batch.commit();
+        }
+
+        reportCache.clear();
+        triggerBackgroundPurge();
+
+        return res.status(201).json({
+          id: complaintId,
+          expiresAt: expiresAtDate.toISOString(),
+          retentionDays: REPORT_RETENTION_DAYS,
+        });
+      } catch (err) {
+        console.error('Failed to persist complaint:', err);
+        createPostLimiter.release(clientIp, rateReservation.token);
+        try {
+          for (const ref of writtenChunkRefs) {
+            await ref.delete().catch(() => undefined);
+          }
+          await complaintRef.delete().catch(() => undefined);
+        } catch {
+          // Ignore rollback errors
+        }
+        return res.status(500).json({
+          error: 'Could not save your complaint right now. Please try again.',
+        });
+      }
     });
-  }
-});
+  });
 
-app.use(
-  express.static(distDir, {
-    index: false,
-    maxAge: '1h',
-  })
-);
+  app.use(
+    express.static(distDir, {
+      index: false,
+      maxAge: '1h',
+    })
+  );
 
-app.get(
-  ['/', '/complaints', '/complaints/*', '/report', '/about'],
-  (_req, res) => {
-    res.sendFile(path.join(distDir, 'index.html'));
-  }
-);
+  app.get(
+    ['/', '/complaints', '/complaints/*', '/report', '/about'],
+    (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    }
+  );
 
   app.use((_req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));
@@ -888,5 +775,8 @@ if (isMainModule) {
 
   app.listen(port, host, () => {
     console.log(`OndaClara server listening on http://localhost:${port}`);
+    purgeExpiredComplaints(adminDb).catch((err) => {
+      console.warn('Initial 30-day retention sweep warning:', err?.message || err);
+    });
   });
 }

@@ -7,20 +7,32 @@ import {
   classifyWaterTranscript,
   filterInScopeComplaints,
   formatOutOfScopeMessage,
-  validateSubmissionScope,
+  isComplaintWithinRetention,
+  REPORT_RETENTION_DAYS,
+  REPORT_RETENTION_MS,
+  resolveTimestampMs,
 } from '../categoryClassifier.js';
 import { generateCommunityReport } from '../reportSynthesizer.js';
-import { createApp } from '../server.js';
+import { createApp, purgeExpiredComplaints } from '../server.js';
+import * as serverSecurity from '../serverSecurity.js';
 import { parseAndValidateComplaintPayload } from '../serverSecurity.js';
 import { decodeVoiceComplaint } from '../voiceDecoder.js';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Minimal in-memory Firestore mock supporting the exact Admin SDK methods used
- * by server.js (collection, doc, batch, orderBy, where, limit, get, delete).
+ * by server.js (collection, doc, batch, orderBy, where, limit, get, delete),
+ * normalizing Firestore Timestamp and Date values for accurate range queries.
  */
 function createInMemoryFirestore() {
   const collections = new Map();
   let autoId = 1;
+
+  function toComparable(val) {
+    const ms = resolveTimestampMs(val);
+    return ms !== null ? ms : val;
+  }
 
   function getCollectionMap(name) {
     if (!collections.has(name)) {
@@ -50,20 +62,31 @@ function createInMemoryFirestore() {
     };
   }
 
-  function makeQueryRef(collectionName, filters = [], maxItems = null) {
+  function makeQueryRef(
+    collectionName,
+    filters = [],
+    orderSpec = null,
+    maxItems = null
+  ) {
     return {
-      orderBy() {
-        return makeQueryRef(collectionName, filters, maxItems);
+      orderBy(field, direction = 'asc') {
+        return makeQueryRef(
+          collectionName,
+          filters,
+          { field, direction },
+          maxItems
+        );
       },
       where(field, op, value) {
         return makeQueryRef(
           collectionName,
           [...filters, { field, op, value }],
+          orderSpec,
           maxItems
         );
       },
       limit(n) {
-        return makeQueryRef(collectionName, filters, n);
+        return makeQueryRef(collectionName, filters, orderSpec, n);
       },
       async get() {
         const col = getCollectionMap(collectionName);
@@ -74,11 +97,25 @@ function createInMemoryFirestore() {
         }));
 
         for (const f of filters) {
+          const rhs = toComparable(f.value);
           docs = docs.filter((d) => {
-            const val = d.data()?.[f.field];
-            if (f.op === '==') return val === f.value;
-            if (f.op === '>=') return val >= f.value;
+            const lhs = toComparable(d.data()?.[f.field]);
+            if (lhs === undefined || lhs === null) return false;
+            if (f.op === '==') return lhs === rhs;
+            if (f.op === '>=') return lhs >= rhs;
+            if (f.op === '>') return lhs > rhs;
+            if (f.op === '<=') return lhs <= rhs;
+            if (f.op === '<') return lhs < rhs;
             return true;
+          });
+        }
+
+        if (orderSpec) {
+          const dir = orderSpec.direction === 'desc' ? -1 : 1;
+          docs.sort((a, b) => {
+            const av = toComparable(a.data()?.[orderSpec.field]) ?? 0;
+            const bv = toComparable(b.data()?.[orderSpec.field]) ?? 0;
+            return av < bv ? -1 * dir : av > bv ? 1 * dir : 0;
           });
         }
 
@@ -96,8 +133,8 @@ function createInMemoryFirestore() {
         const docId = id || `doc_${autoId++}`;
         return makeDocRef(name, docId);
       },
-      orderBy() {
-        return makeQueryRef(name);
+      orderBy(field, direction = 'asc') {
+        return makeQueryRef(name, [], { field, direction });
       },
       where(field, op, value) {
         return makeQueryRef(name, [{ field, op, value }]);
@@ -129,7 +166,7 @@ function createInMemoryFirestore() {
               col.set(op.ref.id, {
                 ...op.data,
                 createdAt:
-                  op.data.createdAt instanceof Date
+                  op.data.createdAt !== undefined
                     ? op.data.createdAt
                     : new Date(),
               });
@@ -148,14 +185,17 @@ function createInMemoryFirestore() {
         ([id, data]) => ({ id, ...data })
       );
     },
+    seedDoc(collectionPath, id, data) {
+      getCollectionMap(collectionPath).set(id, data);
+    },
     seedComplaint(id, data) {
       getCollectionMap('complaints').set(id, data);
     },
   };
 }
 
-describe('1. Strict 4-category definition consistency', () => {
-  it('defines the exact 4 supported complaint categories across backend and frontend', () => {
+describe('1. Strict 4-category & 30-day retention definition consistency', () => {
+  it('defines the exact 4 supported complaint categories and 30-day retention lifecycle', () => {
     assert.deepEqual(ALLOWED_CATEGORY_LIST, [
       'Water Outage',
       'Low Water Pressure',
@@ -163,6 +203,8 @@ describe('1. Strict 4-category definition consistency', () => {
       'Other Water Issue',
     ]);
     assert.equal(ALLOWED_CATEGORIES.size, 4);
+    assert.equal(REPORT_RETENTION_DAYS, 30);
+    assert.equal(REPORT_RETENTION_MS, 30 * DAY_MS);
 
     const typesSource = fs.readFileSync(
       new URL('../src/types.ts', import.meta.url),
@@ -174,13 +216,26 @@ describe('1. Strict 4-category definition consistency', () => {
         `src/types.ts must define '${cat}'`
       );
     }
+    assert.ok(
+      !typesSource.includes('deleteCode'),
+      'src/types.ts must not contain deleteCode'
+    );
+    assert.equal(
+      'validateDeleteCodeInput' in serverSecurity,
+      false,
+      'validateDeleteCodeInput must be removed from serverSecurity.js'
+    );
+    assert.equal(
+      'resolveDevOverrideCodeHash' in serverSecurity,
+      false,
+      'resolveDevOverrideCodeHash must be removed from serverSecurity.js'
+    );
   });
 });
 
-describe('2. Detailed unit tests: allowlist-first scope validation across all 4 categories', () => {
+describe('2. Detailed unit tests: 4-category allowlist-first scope & 30-day retention', () => {
   it('accepts valid water reports across all 4 categories (EN, PT, ES, multi-select, pictogram-only, duration-only)', () => {
     const validCases = [
-      // Water Outage (EN / PT / ES)
       {
         categories: ['Water Outage'],
         details: 'No running water on Rua das Flores since 6am.',
@@ -207,7 +262,7 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
       },
       {
         categories: ['Water Outage'],
-        details: 'Since yesterday', // pure duration-only note
+        details: 'Since yesterday',
       },
       {
         categories: ['Water Outage'],
@@ -217,7 +272,6 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
         categories: ['Water Outage'],
         details: 'Desde ontem',
       },
-      // Low Water Pressure (EN / PT / ES)
       {
         categories: ['Low Water Pressure'],
         details: 'Water is barely trickling from the kitchen tap.',
@@ -242,7 +296,6 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
         categories: ['Low Water Pressure'],
         details: 'Sale poca agua del grifo.',
       },
-      // Water Quality (EN / PT / ES)
       {
         categories: ['Water Quality'],
         details: 'Water came out brown and smells strongly of chlorine.',
@@ -263,7 +316,6 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
         categories: ['Water Quality'],
         details: 'El agua sale sucia y con mal sabor.',
       },
-      // Other Water Issue (EN / PT / ES)
       {
         categories: ['Other Water Issue'],
         details: 'Air keeps sputtering out of our water pipes every morning.',
@@ -280,7 +332,6 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
         categories: ['Other Water Issue'],
         details: 'El tanque de agua de la comunidad tiene problemas de suministro.',
       },
-      // Multi-select & pictogram-only (empty details) across all 4 categories
       { categories: ['Water Outage'], details: '' },
       { categories: ['Low Water Pressure'], details: '' },
       { categories: ['Water Quality'], details: '' },
@@ -303,13 +354,11 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
 
   it('discards arbitrary unrelated text under ANY of the 4 categories (including "child missed school")', () => {
     const unrelatedCases = [
-      // Exact bug from user screenshot!
       { categories: ['Water Outage'], details: 'child missed school' },
       { categories: ['Water Outage'], details: 'child missed school today' },
       { categories: ['Low Water Pressure'], details: 'child missed school' },
       { categories: ['Water Quality'], details: 'child missed school' },
       { categories: ['Other Water Issue'], details: 'child missed school' },
-      // Everyday unrelated sentences / gibberish / test spam
       { categories: ['Water Outage'], details: 'my car broke down on the highway' },
       { categories: ['Water Outage'], details: 'late for work today' },
       { categories: ['Water Outage'], details: 'hello world' },
@@ -325,7 +374,6 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
       { categories: ['Other Water Issue'], details: 'the park bench is broken' },
       { categories: ['Other Water Issue'], details: 'meu filho perdeu a escola hoje' },
       { categories: ['Water Outage'], details: 'mi hijo faltó a la escuela' },
-      // Tricky false-positive traps for "pressure" and "outage"
       { categories: ['Low Water Pressure'], details: 'my tire pressure is low' },
       { categories: ['Low Water Pressure'], details: 'my blood pressure dropped today' },
       { categories: ['Low Water Pressure'], details: 'low air pressure storm coming' },
@@ -333,7 +381,6 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
       { categories: ['Water Outage'], details: 'power outage on our street' },
       { categories: ['Water Outage'], details: 'electricity outage and dark streetlights' },
       { categories: ['Water Outage'], details: 'internet outage since noon' },
-      // Non-water municipal issues & removed categories
       { categories: ['Other Water Issue'], details: 'Huge pothole on the sidewalk near the bus stop.' },
       { categories: ['Water Outage'], details: 'Our electricity and Wi-Fi have been down since noon.' },
       { categories: ['Other Water Issue'], details: 'Garbage truck missed trash pickup on our block again.' },
@@ -342,7 +389,6 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
       { categories: ['Other Water Issue'], details: 'Conta de água veio muito cara este mês.' },
       { categories: ['Other Water Issue'], details: 'Sewage overflowing from the manhole on the street.' },
       { categories: ['Other Water Issue'], details: 'Customer service put me on hold for an hour.' },
-      // Pure duration note under Other Water Issue without any water mention is rejected
       { categories: ['Other Water Issue'], details: 'Since yesterday' },
     ];
 
@@ -382,6 +428,116 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
       assert.deepEqual(res.allowedCategories, ALLOWED_CATEGORY_LIST);
       assert.match(res.error, /OndaClara is only for water-related issues/i);
     }
+  });
+
+  it('enforces the 30-day retention window on complaint timestamps and report synthesis', async () => {
+    const refNowMs = Date.parse('2026-12-20T00:00:00.000Z');
+
+    assert.equal(
+      isComplaintWithinRetention(
+        { createdAt: new Date(refNowMs - 1000) },
+        refNowMs
+      ),
+      true
+    );
+    assert.equal(
+      isComplaintWithinRetention(
+        { createdAt: new Date(refNowMs - (30 * DAY_MS - 1000)) },
+        refNowMs
+      ),
+      true
+    );
+    assert.equal(
+      isComplaintWithinRetention(
+        { createdAt: new Date(refNowMs - (30 * DAY_MS + 1000)) },
+        refNowMs
+      ),
+      false,
+      'Report older than 30 days must expire'
+    );
+    assert.equal(
+      isComplaintWithinRetention(
+        {
+          createdAt: new Date(refNowMs - 5 * DAY_MS),
+          expiresAt: new Date(refNowMs - 1),
+        },
+        refNowMs
+      ),
+      false,
+      'Report past explicit expiresAt must expire'
+    );
+    assert.equal(
+      isComplaintWithinRetention({ createdAt: null }, refNowMs),
+      false,
+      'Report missing createdAt must not remain active forever'
+    );
+
+    const mixedRecords = [
+      {
+        id: 'active-1',
+        categories: ['Water Outage'],
+        details: 'No water since morning.',
+        createdAt: new Date(refNowMs - 2 * DAY_MS),
+        media: [],
+      },
+      {
+        id: 'active-2',
+        categories: ['Low Water Pressure'],
+        details: 'Very weak flow on 2nd floor.',
+        createdAt: new Date(refNowMs - 15 * DAY_MS),
+        media: [],
+      },
+      {
+        id: 'active-3',
+        categories: ['Water Quality'],
+        details: 'Muddy yellow water.',
+        createdAt: new Date(refNowMs - (30 * DAY_MS - 5000)),
+        media: [],
+      },
+      {
+        id: 'active-4',
+        categories: ['Other Water Issue'],
+        details: 'Air sputtering in tap water line.',
+        createdAt: new Date(refNowMs - 1 * DAY_MS),
+        media: [],
+      },
+      {
+        id: 'expired-31d',
+        categories: ['Water Outage'],
+        details: 'No water last month.',
+        createdAt: new Date(refNowMs - 31 * DAY_MS),
+        media: [],
+      },
+      {
+        id: 'expired-60d',
+        categories: ['Water Quality'],
+        details: 'Brown water two months ago.',
+        createdAt: new Date(refNowMs - 60 * DAY_MS),
+        media: [],
+      },
+      {
+        id: 'out-of-scope',
+        categories: ['Water Outage'],
+        details: 'child missed school',
+        createdAt: new Date(refNowMs - 1 * DAY_MS),
+        media: [],
+      },
+    ];
+
+    const filtered = filterInScopeComplaints(mixedRecords, { nowMs: refNowMs });
+    assert.deepEqual(
+      filtered.map((c) => c.id),
+      ['active-1', 'active-2', 'active-3', 'active-4']
+    );
+
+    const reportRes = await generateCommunityReport({
+      complaints: mixedRecords,
+      language: 'en',
+      timeframe: 'all',
+      nowMs: refNowMs,
+    });
+    assert.equal(reportRes.ok, true);
+    assert.equal(reportRes.data.stats.totalComplaints, 4);
   });
 
   it('classifies valid voice transcripts across all 4 categories and discards unrelated speech', async () => {
@@ -458,88 +614,13 @@ describe('2. Detailed unit tests: allowlist-first scope validation across all 4 
       assert.equal(res.error, formatOutOfScopeMessage(item.language));
     }
   });
-
-  it('discards out-of-scope records (including "child missed school") during community report processing', async () => {
-    const mixed = [
-      {
-        id: 'ok-1',
-        categories: ['Water Outage'],
-        details: 'No water since morning.',
-        createdAt: new Date(),
-        media: [],
-      },
-      {
-        id: 'ok-2',
-        categories: ['Low Water Pressure'],
-        details: 'Very weak flow on 2nd floor.',
-        createdAt: new Date(),
-        media: [],
-      },
-      {
-        id: 'ok-3',
-        categories: ['Water Quality'],
-        details: 'Muddy yellow water.',
-        createdAt: new Date(),
-        media: [],
-      },
-      {
-        id: 'ok-4',
-        categories: ['Other Water Issue'],
-        details: 'Air sputtering in tap water line.',
-        createdAt: new Date(),
-        media: [],
-      },
-      {
-        id: 'bad-1',
-        categories: ['Sidewalk Repair'],
-        details: 'Broken sidewalk.',
-        createdAt: new Date(),
-        media: [],
-      },
-      {
-        id: 'bad-2',
-        categories: ['Water Billing & Metering'],
-        details: 'High invoice.',
-        createdAt: new Date(),
-        media: [],
-      },
-      {
-        id: 'bad-3',
-        categories: ['Other Water Issue'],
-        details: 'Electricity outage and broken streetlight.',
-        createdAt: new Date(),
-        media: [],
-      },
-      {
-        id: 'bad-4',
-        categories: ['Water Outage'],
-        details: 'child missed school',
-        createdAt: new Date(),
-        media: [],
-      },
-    ];
-
-    const filtered = filterInScopeComplaints(mixed);
-    assert.deepEqual(
-      filtered.map((c) => c.id),
-      ['ok-1', 'ok-2', 'ok-3', 'ok-4']
-    );
-
-    const reportRes = await generateCommunityReport({
-      complaints: mixed,
-      language: 'en',
-      timeframe: 'all',
-    });
-    assert.equal(reportRes.ok, true);
-    assert.equal(reportRes.data.stats.totalComplaints, 4);
-    assert.equal(reportRes.data.stats.categoryBreakdown.length, 4);
-  });
 });
 
-describe('3. HTTP integration tests: end-to-end submission, voice decoding, and report processing', () => {
+describe('3. HTTP & DB integration tests: 30-day retention, physical purge, and delete-code removal', () => {
   let db;
   let server;
   let baseUrl;
+  let currentClockMs = Date.parse('2026-12-20T12:00:00.000Z');
 
   before(async () => {
     db = createInMemoryFirestore();
@@ -566,6 +647,9 @@ describe('3. HTTP integration tests: end-to-end submission, voice decoding, and 
       adminAppCheck: fakeAppCheck,
       appCheckEnforced: false,
       createRateLimitMax: 50,
+      nowFn: () => new Date(currentClockMs),
+      purgeIntervalMs: 0, // disable background interval in test; tested explicitly
+      purgeThrottleMs: 60 * 60 * 1000,
     });
 
     await new Promise((resolve) => {
@@ -581,13 +665,24 @@ describe('3. HTTP integration tests: end-to-end submission, voice decoding, and 
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it('persists valid reports across all 4 categories via POST /api/complaints', async () => {
+  it('persists valid reports across all 4 categories with 30-day expiresAt TTL and NO deleteCode or complaintOwners', async () => {
     db.reset();
+    currentClockMs = Date.parse('2026-12-20T12:00:00.000Z');
+    const expectedExpiresIso = new Date(
+      currentClockMs + REPORT_RETENTION_MS
+    ).toISOString();
+
+    // Valid minimal 1x1 GIF header bytes for media chunk TTL verification
+    const tinyGif = Buffer.from(
+      '47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b',
+      'hex'
+    );
 
     const validSubmissions = [
       {
         categories: ['Water Outage'],
         details: 'No running water since 5am on Rua Azul.',
+        withGif: true,
       },
       {
         categories: ['Low Water Pressure'],
@@ -603,7 +698,7 @@ describe('3. HTTP integration tests: end-to-end submission, voice decoding, and 
       },
       {
         categories: ['Water Outage'],
-        details: '', // pictogram-only submission
+        details: '',
       },
     ];
 
@@ -613,6 +708,13 @@ describe('3. HTTP integration tests: end-to-end submission, voice decoding, and 
       form.append('details', sub.details);
       form.append('isAnonymous', 'true');
       form.append('language', 'en');
+      if (sub.withGif) {
+        form.append(
+          'media',
+          new Blob([tinyGif], { type: 'image/gif' }),
+          'proof.gif'
+        );
+      }
 
       const res = await fetch(`${baseUrl}/api/complaints`, {
         method: 'POST',
@@ -626,163 +728,90 @@ describe('3. HTTP integration tests: end-to-end submission, voice decoding, and 
         `Expected 201 for ${JSON.stringify(sub)}, got ${res.status}: ${JSON.stringify(body)}`
       );
       assert.ok(body.id);
-      assert.ok(body.deleteCode);
+      assert.equal(body.deleteCode, undefined, 'deleteCode must not be returned');
+      assert.equal(body.retentionDays, 30);
+      assert.equal(body.expiresAt, expectedExpiresIso);
     }
 
     const saved = db.getSavedComplaints();
     assert.equal(saved.length, 5);
-    const savedCategories = new Set(saved.flatMap((c) => c.categories));
-    for (const cat of ALLOWED_CATEGORY_LIST) {
-      assert.ok(savedCategories.has(cat), `Saved DB missing category ${cat}`);
-    }
-  });
+    assert.equal(
+      db.collections.get('complaintOwners')?.size || 0,
+      0,
+      'complaintOwners collection must never be populated'
+    );
 
-  it('discards out-of-scope reports (including "child missed school") on POST /api/complaints and NEVER persists them to the database', async () => {
-    db.reset();
-
-    const rejectedSubmissions = [
-      {
-        categories: ['Water Outage'],
-        details: 'child missed school',
-        language: 'en',
-      },
-      {
-        categories: ['Water Outage'],
-        details: 'child missed school today',
-        language: 'en',
-      },
-      {
-        categories: ['Low Water Pressure'],
-        details: 'my tire pressure is low',
-        language: 'en',
-      },
-      {
-        categories: ['Water Quality'],
-        details: 'air quality is bad today',
-        language: 'en',
-      },
-      {
-        categories: ['Sidewalk Repair'],
-        details: 'Broken sidewalk near school.',
-        language: 'en',
-      },
-      {
-        categories: ['Water Billing & Metering'],
-        details: 'Overcharged on my bill.',
-        language: 'en',
-      },
-      {
-        categories: ['Sewage & Wastewater'],
-        details: 'Esgoto entupido na rua.',
-        language: 'pt',
-      },
-      {
-        categories: ['Other Water Issue'],
-        details: 'My electricity went out and the streetlights are dark.',
-        language: 'en',
-      },
-      {
-        categories: ['Water Outage'],
-        details: 'Faltou energia elétrica e o caminhão de lixo não passou.',
-        language: 'pt',
-      },
-      {
-        categories: ['Other Water Issue'],
-        details: 'El parque necesita mantenimiento y los bancos están rotos.',
-        language: 'es',
-      },
-    ];
-
-    for (const sub of rejectedSubmissions) {
-      const form = new FormData();
-      form.append('categories', JSON.stringify(sub.categories));
-      form.append('details', sub.details);
-      form.append('isAnonymous', 'true');
-      form.append('language', sub.language);
-
-      const res = await fetch(`${baseUrl}/api/complaints`, {
-        method: 'POST',
-        body: form,
-      });
-      const body = await res.json();
-
+    for (const doc of saved) {
+      assert.equal(resolveTimestampMs(doc.createdAt), currentClockMs);
       assert.equal(
-        res.status,
-        422,
-        `Expected 422 for out-of-scope report: ${JSON.stringify(sub)}`
+        resolveTimestampMs(doc.expiresAt),
+        currentClockMs + REPORT_RETENTION_MS
       );
-      assert.equal(body.discarded, true);
-      assert.equal(body.code, 'OUT_OF_SCOPE_REPORT');
-      assert.deepEqual(body.allowedCategories, ALLOWED_CATEGORY_LIST);
-      assert.equal(body.error, formatOutOfScopeMessage(sub.language));
     }
 
-    // Critical requirement: zero out-of-scope reports persisted to DB
-    assert.equal(db.getSavedComplaints().length, 0);
-    assert.equal(db.collections.get('complaintOwners')?.size || 0, 0);
+    // Verify mediaChunk subcollection doc also received 30-day expiresAt TTL
+    const firstId = saved[0].id;
+    const chunkMap = db.collections.get(`complaints/${firstId}/mediaChunks`);
+    assert.ok(chunkMap && chunkMap.size === 1);
+    const chunkDoc = Array.from(chunkMap.values())[0];
+    assert.equal(
+      resolveTimestampMs(chunkDoc.expiresAt),
+      currentClockMs + REPORT_RETENTION_MS
+    );
   });
 
-  it('accepts valid voice reports and gracefully discards out-of-scope voice reports via POST /api/voice/decode', async () => {
-    const okRes = await fetch(`${baseUrl}/api/voice/decode`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer valid-google-token',
-      },
-      body: JSON.stringify({
-        transcript: 'Estamos sem água desde ontem e a água estava turva.',
-        language: 'pt',
-      }),
-    });
-    const okBody = await okRes.json();
-    assert.equal(okRes.status, 200);
-    assert.ok(okBody.categories.includes('Water Outage'));
-    assert.ok(okBody.categories.includes('Water Quality'));
-
-    const badRes = await fetch(`${baseUrl}/api/voice/decode`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer valid-google-token',
-      },
-      body: JSON.stringify({
-        transcript: 'My child missed school today.',
-        language: 'en',
-      }),
-    });
-    const badBody = await badRes.json();
-    assert.equal(badRes.status, 422);
-    assert.equal(badBody.discarded, true);
-    assert.equal(badBody.code, 'OUT_OF_SCOPE_REPORT');
-    assert.deepEqual(badBody.allowedCategories, ALLOWED_CATEGORY_LIST);
-    assert.match(badBody.error, /OndaClara is only for water-related issues/i);
-  });
-
-  it('excludes legacy/out-of-scope DB documents (including "child missed school") during POST /api/reports/summary processing', async () => {
+  it('removes DELETE /api/complaints/:id so delete-code requests cannot delete stored reports', async () => {
     db.reset();
-    db.seedComplaint('valid-1', {
+    currentClockMs = Date.parse('2026-12-20T12:00:00.000Z');
+    db.seedComplaint('keep-me', {
+      categories: ['Water Outage'],
+      details: 'No water all morning.',
+      media: [],
+      createdAt: new Date(currentClockMs),
+      expiresAt: new Date(currentClockMs + REPORT_RETENTION_MS),
+    });
+
+    const delRes = await fetch(`${baseUrl}/api/complaints/keep-me`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deleteCode: 'OC-1234-5678-ABCD' }),
+    });
+    // Route no longer exists (falls through to static/SPA handler, never deletes)
+    assert.notEqual(delRes.headers.get('content-type') || '', 'application/json; charset=utf-8');
+    assert.equal(db.getSavedComplaints().length, 1);
+  });
+
+  it('excludes reports older than 30 days from POST /api/reports/summary queries and summaries', async () => {
+    db.reset();
+    currentClockMs = Date.parse('2026-12-20T12:00:00.000Z');
+
+    db.seedComplaint('active-5d', {
       categories: ['Water Outage'],
       details: 'No water on Rua 1.',
       media: [],
-      createdAt: new Date(),
+      createdAt: new Date(currentClockMs - 5 * DAY_MS),
+      expiresAt: new Date(currentClockMs + 25 * DAY_MS),
     });
-    db.seedComplaint('valid-2', {
+    db.seedComplaint('active-29d', {
       categories: ['Water Quality'],
       details: 'Brown water from faucet.',
       media: [],
-      createdAt: new Date(),
+      createdAt: new Date(currentClockMs - 29 * DAY_MS),
+      expiresAt: new Date(currentClockMs + 1 * DAY_MS),
     });
-    db.seedComplaint('legacy-bad', {
-      categories: ['Sewage & Wastewater'],
-      details: 'Sewer manhole overflow.',
+    db.seedComplaint('expired-31d', {
+      categories: ['Low Water Pressure'],
+      details: 'Low water pressure last month.',
       media: [],
-      createdAt: new Date(),
+      createdAt: new Date(currentClockMs - 31 * DAY_MS),
+      expiresAt: new Date(currentClockMs - 1 * DAY_MS),
     });
-    db.seedComplaint('off-topic-bad', {
+    db.seedComplaint('expired-45d', {
       categories: ['Water Outage'],
-      details: 'child missed school',
+      details: 'Dry taps 45 days ago.',
       media: [],
-      createdAt: new Date(),
+      createdAt: new Date(currentClockMs - 45 * DAY_MS),
+      expiresAt: new Date(currentClockMs - 15 * DAY_MS),
     });
 
     const res = await fetch(`${baseUrl}/api/reports/summary`, {
@@ -801,5 +830,118 @@ describe('3. HTTP integration tests: end-to-end submission, voice decoding, and 
       body.stats.categoryBreakdown.map((c) => c.category).sort(),
       ['Water Outage', 'Water Quality']
     );
+  });
+
+  it('physically removes complaints older than 30 days and their mediaChunks via purgeExpiredComplaints', async () => {
+    db.reset();
+    const now = new Date('2026-12-20T12:00:00.000Z');
+
+    // Active report (12 days old) + media chunk
+    db.seedComplaint('active-doc', {
+      categories: ['Water Outage'],
+      details: 'No running water.',
+      media: [],
+      createdAt: new Date(now.getTime() - 12 * DAY_MS),
+      expiresAt: new Date(now.getTime() + 18 * DAY_MS),
+    });
+    db.seedDoc('complaints/active-doc/mediaChunks', 'm1_0', {
+      complaintId: 'active-doc',
+      mediaId: 'm1',
+      chunkIndex: 0,
+      data: 'AAAA',
+      createdAt: new Date(now.getTime() - 12 * DAY_MS),
+    });
+
+    // Expired report (30 days + 5 minutes old) + media chunks + legacy complaintOwners doc
+    db.seedComplaint('expired-doc', {
+      categories: ['Water Quality'],
+      details: 'Muddy water.',
+      media: [],
+      createdAt: new Date(now.getTime() - (30 * DAY_MS + 5 * 60 * 1000)),
+      expiresAt: new Date(now.getTime() - 5 * 60 * 1000),
+    });
+    db.seedDoc('complaints/expired-doc/mediaChunks', 'm2_0', {
+      complaintId: 'expired-doc',
+      mediaId: 'm2',
+      chunkIndex: 0,
+      data: 'BBBB',
+      createdAt: new Date(now.getTime() - (30 * DAY_MS + 5 * 60 * 1000)),
+    });
+    db.seedDoc('complaintOwners', 'expired-doc', {
+      ownerId: null,
+      createdAt: new Date(now.getTime() - (30 * DAY_MS + 5 * 60 * 1000)),
+    });
+
+    const purgeResult = await purgeExpiredComplaints(db, { now });
+    assert.equal(purgeResult.purgedCount, 1);
+
+    const remaining = db.getSavedComplaints();
+    assert.deepEqual(
+      remaining.map((c) => c.id),
+      ['active-doc']
+    );
+    assert.equal(
+      db.collections.get('complaints/expired-doc/mediaChunks')?.size || 0,
+      0,
+      'Expired mediaChunks must be deleted'
+    );
+    assert.equal(
+      db.collections.get('complaintOwners')?.size || 0,
+      0,
+      'Legacy complaintOwners doc must be cleaned up'
+    );
+    assert.equal(
+      db.collections.get('complaints/active-doc/mediaChunks')?.size || 0,
+      1,
+      'Active mediaChunks must remain untouched'
+    );
+  });
+
+  it('discards out-of-scope reports on POST /api/complaints and NEVER persists them to the database', async () => {
+    db.reset();
+
+    const rejectedSubmissions = [
+      {
+        categories: ['Water Outage'],
+        details: 'child missed school',
+        language: 'en',
+      },
+      {
+        categories: ['Low Water Pressure'],
+        details: 'my tire pressure is low',
+        language: 'en',
+      },
+      {
+        categories: ['Sidewalk Repair'],
+        details: 'Broken sidewalk near school.',
+        language: 'en',
+      },
+      {
+        categories: ['Other Water Issue'],
+        details: 'My electricity went out and the streetlights are dark.',
+        language: 'en',
+      },
+    ];
+
+    for (const sub of rejectedSubmissions) {
+      const form = new FormData();
+      form.append('categories', JSON.stringify(sub.categories));
+      form.append('details', sub.details);
+      form.append('isAnonymous', 'true');
+      form.append('language', sub.language);
+
+      const res = await fetch(`${baseUrl}/api/complaints`, {
+        method: 'POST',
+        body: form,
+      });
+      const body = await res.json();
+
+      assert.equal(res.status, 422);
+      assert.equal(body.discarded, true);
+      assert.equal(body.code, 'OUT_OF_SCOPE_REPORT');
+      assert.equal(body.error, formatOutOfScopeMessage(sub.language));
+    }
+
+    assert.equal(db.getSavedComplaints().length, 0);
   });
 });

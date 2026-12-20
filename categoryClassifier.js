@@ -13,6 +13,64 @@ export const ALLOWED_CATEGORY_LIST = Object.freeze([
 
 export const ALLOWED_CATEGORIES = new Set(ALLOWED_CATEGORY_LIST);
 
+export const REPORT_RETENTION_DAYS = 30;
+export const REPORT_RETENTION_MS =
+  REPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+export function resolveTimestampMs(value) {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (value && typeof value === 'object') {
+    if (typeof value.toMillis === 'function') {
+      const ms = value.toMillis();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof value.toDate === 'function') {
+      const dt = value.toDate();
+      const ms = dt instanceof Date ? dt.getTime() : NaN;
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof value.seconds === 'number') {
+      const nanos =
+        typeof value.nanoseconds === 'number' ? value.nanoseconds : 0;
+      const ms = value.seconds * 1000 + Math.floor(nanos / 1e6);
+      return Number.isFinite(ms) ? ms : null;
+    }
+  }
+  return null;
+}
+
+export function getRetentionCutoffMs(nowMs = Date.now()) {
+  return nowMs - REPORT_RETENTION_MS;
+}
+
+export function isComplaintWithinRetention(item, nowMs = Date.now()) {
+  if (!item || typeof item !== 'object') return false;
+
+  const createdAtMs = resolveTimestampMs(item.createdAt);
+  if (createdAtMs === null || createdAtMs < getRetentionCutoffMs(nowMs)) {
+    return false;
+  }
+
+  if (item.expiresAt !== undefined && item.expiresAt !== null) {
+    const expiresAtMs = resolveTimestampMs(item.expiresAt);
+    if (expiresAtMs === null || expiresAtMs <= nowMs) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function formatOutOfScopeMessage(language = 'en') {
   const lang = language === 'pt' || language === 'es' ? language : 'en';
 
@@ -326,14 +384,22 @@ export function validateSubmissionScope({
 
 /**
  * Filters a list of stored/incoming complaint records for report processing,
- * automatically discarding any record not matching the 4 supported categories.
+ * automatically discarding any record older than 30 days or not matching the
+ * 4 supported categories.
  */
-export function filterInScopeComplaints(complaints) {
+export function filterInScopeComplaints(
+  complaints,
+  { nowMs = Date.now() } = {}
+) {
   if (!Array.isArray(complaints)) return [];
   const accepted = [];
 
   for (const item of complaints) {
     if (!item || typeof item !== 'object') continue;
+    if (!isComplaintWithinRetention(item, nowMs)) {
+      continue;
+    }
+
     const rawCats = Array.isArray(item.categories)
       ? item.categories
       : typeof item.category === 'string'

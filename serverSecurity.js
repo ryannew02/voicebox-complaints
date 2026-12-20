@@ -1,12 +1,18 @@
-import crypto from 'node:crypto';
 import {
   ALLOWED_CATEGORIES,
   ALLOWED_CATEGORY_LIST,
   formatOutOfScopeMessage,
+  REPORT_RETENTION_DAYS,
+  REPORT_RETENTION_MS,
   validateSubmissionScope,
 } from './categoryClassifier.js';
 
-export { ALLOWED_CATEGORIES, ALLOWED_CATEGORY_LIST };
+export {
+  ALLOWED_CATEGORIES,
+  ALLOWED_CATEGORY_LIST,
+  REPORT_RETENTION_DAYS,
+  REPORT_RETENTION_MS,
+};
 
 export const ALLOWED_IMAGE_MIMES = new Set([
   'image/jpeg',
@@ -104,63 +110,6 @@ export function detectSecurityExploit(text) {
     }
   }
   return null;
-}
-
-export function validateComplaintId(raw) {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(trimmed)) {
-    return null;
-  }
-  return trimmed;
-}
-
-export function validateDeleteCodeInput(raw) {
-  if (typeof raw !== 'string') return null;
-  const cleaned = sanitizePlainText(raw, {
-    maxLength: 64,
-    preserveNewlines: false,
-  });
-  if (!cleaned) return null;
-  const normalized = cleaned.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (normalized.length < 8 || normalized.length > 32) {
-    return null;
-  }
-  return normalized;
-}
-
-// Temporary universal dev override delete code requested for testing/moderation.
-// Remove or override via DEV_OVERRIDE_DELETE_CODE before broad public launch.
-const DEFAULT_DEV_OVERRIDE_DELETE_CODE = 'OC-1234-5678-ABCD';
-
-/**
- * Resolves the developer override delete code hash from runtime environment
- * variables, falling back to DEFAULT_DEV_OVERRIDE_DELETE_CODE.
- */
-export function resolveDevOverrideCodeHash(env = process.env) {
-  const rawHash =
-    typeof env?.DEV_OVERRIDE_DELETE_CODE_HASH === 'string'
-      ? env.DEV_OVERRIDE_DELETE_CODE_HASH.trim().toLowerCase()
-      : '';
-  if (/^[a-f0-9]{64}$/.test(rawHash)) {
-    return rawHash;
-  }
-
-  const rawCode =
-    typeof env?.DEV_OVERRIDE_DELETE_CODE === 'string' &&
-    env.DEV_OVERRIDE_DELETE_CODE.trim()
-      ? env.DEV_OVERRIDE_DELETE_CODE.trim()
-      : DEFAULT_DEV_OVERRIDE_DELETE_CODE;
-
-  const normalized = validateDeleteCodeInput(rawCode);
-  if (!normalized || normalized.length < 12) {
-    console.warn(
-      'Ignoring DEV_OVERRIDE_DELETE_CODE: must contain at least 12 alphanumeric characters.'
-    );
-    return null;
-  }
-
-  return crypto.createHash('sha256').update(normalized).digest('hex');
 }
 
 export function sanitizeFileName(name) {

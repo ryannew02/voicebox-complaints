@@ -571,9 +571,10 @@ export async function generateCommunityReport({
   language = 'en',
   timeframe = 'all',
   userGeminiKey = null,
+  nowMs = Date.now(),
 }) {
-  const generatedAt = new Date().toISOString();
-  const inScopeComplaints = filterInScopeComplaints(complaints);
+  const generatedAt = new Date(nowMs).toISOString();
+  const inScopeComplaints = filterInScopeComplaints(complaints, { nowMs });
   const stats = computeStats(inScopeComplaints, language);
   const fallbackReport = buildDeterministicReport(
     inScopeComplaints,

@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import {
-  fetchOwnedComplaintIds,
-  subscribeToComplaints,
-} from './complaintsService';
+import { subscribeToComplaints } from './complaintsService';
 import { AboutPage } from './components/AboutPage';
 import { CommunityReportPage } from './components/CommunityReportPage';
 import { ComplaintsBoardPage } from './components/ComplaintsBoardPage';
@@ -63,9 +60,6 @@ export function App() {
     needsStandalone: boolean;
   } | null>(null);
 
-  const [ownedComplaintIds, setOwnedComplaintIds] = useState<Set<string>>(
-    () => new Set()
-  );
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [complaintsLoading, setComplaintsLoading] = useState(true);
   const [complaintsError, setComplaintsError] = useState<string | null>(null);
@@ -129,19 +123,6 @@ export function App() {
       if (isSignedInNonAnonymous(nextUser)) {
         setAuthBanner(null);
       }
-      if (!nextUser) {
-        setOwnedComplaintIds(new Set());
-        return;
-      }
-      void fetchOwnedComplaintIds().then((ids) => {
-        if (ids.length > 0) {
-          setOwnedComplaintIds((prev) => {
-            const merged = new Set(prev);
-            for (const id of ids) merged.add(id);
-            return merged;
-          });
-        }
-      });
     });
     return () => unsubAuth();
   }, []);
@@ -160,23 +141,6 @@ export function App() {
       }
     );
     return () => unsubComplaints();
-  }, []);
-
-  const handleComplaintCreated = useCallback((complaintId: string) => {
-    if (!auth.currentUser) return;
-    setOwnedComplaintIds((prev) => {
-      const next = new Set(prev);
-      next.add(complaintId);
-      return next;
-    });
-  }, []);
-
-  const handleComplaintDeleted = useCallback((complaintId: string) => {
-    setOwnedComplaintIds((prev) => {
-      const next = new Set(prev);
-      next.delete(complaintId);
-      return next;
-    });
   }, []);
 
   return (
@@ -365,7 +329,6 @@ export function App() {
             language={language}
             isSignedIn={isSignedIn}
             onRequestSignIn={handleSignIn}
-            onComplaintCreated={handleComplaintCreated}
             onNavigateBoard={() => navigate('board')}
           />
         ) : route === 'board' ? (
@@ -374,8 +337,6 @@ export function App() {
             complaints={complaints}
             loading={complaintsLoading}
             loadError={complaintsError}
-            ownedComplaintIds={ownedComplaintIds}
-            onComplaintDeleted={handleComplaintDeleted}
             onNavigateSubmit={() => navigate('submit')}
             onNavigateReport={() => navigate('report')}
           />

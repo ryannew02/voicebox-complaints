@@ -9,7 +9,6 @@ import {
 import {
   getAuth,
   GoogleAuthProvider,
-  signInAnonymously,
   signInWithPopup,
   signOut,
   type User,
@@ -176,45 +175,6 @@ export async function getSignedInUserIdToken(): Promise<string> {
     throw new Error('Please sign in with Google to use this feature.');
   }
   return u.getIdToken();
-}
-
-let pendingAnonymousSignIn: Promise<User> | null = null;
-
-/**
- * Ensures the browser has a silent Firebase session without showing login UI.
- * Used only for standard zero-login complaint posting when not signed in with Google.
- */
-export async function ensureAnonymousSession(): Promise<User> {
-  if (auth.currentUser) {
-    return auth.currentUser;
-  }
-
-  if (!pendingAnonymousSignIn) {
-    pendingAnonymousSignIn = signInAnonymously(auth)
-      .then((cred) => cred.user)
-      .finally(() => {
-        pendingAnonymousSignIn = null;
-      });
-  }
-
-  return pendingAnonymousSignIn;
-}
-
-export async function getAnonymousIdToken(): Promise<string> {
-  const user = await ensureAnonymousSession();
-  return user.getIdToken();
-}
-
-export async function getOptionalAnonymousIdToken(): Promise<string | null> {
-  try {
-    if (auth.currentUser) {
-      return await auth.currentUser.getIdToken();
-    }
-    const user = await ensureAnonymousSession();
-    return await user.getIdToken();
-  } catch {
-    return null;
-  }
 }
 
 export enum OperationType {

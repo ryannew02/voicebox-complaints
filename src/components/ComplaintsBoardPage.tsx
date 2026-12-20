@@ -1,8 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import {
-  deleteComplaintAsOwner,
-  deleteComplaintWithCode,
-} from '../complaintsService';
+import { useMemo, useState } from 'react';
 import { getCategoryLabel, TRANSLATIONS } from '../i18n/translations';
 import {
   CATEGORY_METADATA,
@@ -18,8 +14,6 @@ interface ComplaintsBoardPageProps {
   complaints: Complaint[];
   loading: boolean;
   loadError: string | null;
-  ownedComplaintIds: Set<string>;
-  onComplaintDeleted: (complaintId: string) => void;
   onNavigateSubmit: () => void;
   onNavigateReport: () => void;
 }
@@ -43,13 +37,25 @@ function formatTimestamp(
   }).format(date);
 }
 
+function formatExpiryShort(
+  date: Date | null,
+  language: SupportedLanguage
+): string | null {
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const locale =
+    language === 'pt' ? 'pt-BR' : language === 'es' ? 'es-ES' : 'en-US';
+  return new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(date);
+}
+
 export function ComplaintsBoardPage({
   language,
   complaints,
   loading,
   loadError,
-  ownedComplaintIds,
-  onComplaintDeleted,
   onNavigateSubmit,
   onNavigateReport,
 }: ComplaintsBoardPageProps) {
@@ -61,12 +67,6 @@ export function ComplaintsBoardPage({
   >([]);
   const [mediaOnly, setMediaOnly] = useState(false);
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
-
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [codeDeleteId, setCodeDeleteId] = useState<string | null>(null);
-  const [codeInput, setCodeInput] = useState('');
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   function toggleFilterCategory(cat: ComplaintCategory) {
     setSelectedCategories((prev) =>
@@ -114,47 +114,6 @@ export function ComplaintsBoardPage({
     setMediaOnly(false);
   }
 
-  async function handleConfirmOwnerDelete(id: string) {
-    setActionError(null);
-    setDeletingId(id);
-    try {
-      await deleteComplaintAsOwner(id);
-      onComplaintDeleted(id);
-      setConfirmDeleteId(null);
-    } catch (err) {
-      setActionError(
-        err instanceof Error
-          ? err.message
-          : 'Could not delete this complaint. Please try again.'
-      );
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
-  async function handleCodeDeleteSubmit(
-    event: FormEvent<HTMLFormElement>,
-    id: string
-  ) {
-    event.preventDefault();
-    setActionError(null);
-    setDeletingId(id);
-    try {
-      await deleteComplaintWithCode(id, codeInput);
-      onComplaintDeleted(id);
-      setCodeDeleteId(null);
-      setCodeInput('');
-    } catch (err) {
-      setActionError(
-        err instanceof Error
-          ? err.message
-          : 'Could not verify deletion code. Please check the code and try again.'
-      );
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
   return (
     <section aria-labelledby="board-heading">
       <div className="page-header-row">
@@ -190,7 +149,11 @@ export function ComplaintsBoardPage({
         </div>
       </div>
 
-      <div className="water-safety-banner" role="note" style={{ marginBottom: '1.25rem' }}>
+      <div
+        className="water-safety-banner"
+        role="note"
+        style={{ marginBottom: '1.25rem' }}
+      >
         <span className="water-safety-badge">
           {TRANSLATIONS[language].disclaimer.waterSafetyBadge}
         </span>
@@ -286,17 +249,6 @@ export function ComplaintsBoardPage({
         </div>
       )}
 
-      {actionError && (
-        <div
-          className="alert alert-error"
-          role="alert"
-          style={{ marginBottom: '1rem' }}
-        >
-          <span className="alert-title">{t.actionErrorTitle}</span>
-          <span>{actionError}</span>
-        </div>
-      )}
-
       {loading ? (
         <div
           className="complaints-list"
@@ -356,12 +308,12 @@ export function ComplaintsBoardPage({
 
           <div className="complaints-list">
             {filteredComplaints.map((complaint) => {
-              const isSameBrowserOwner = ownedComplaintIds.has(complaint.id);
-              const isConfirmingOwner = confirmDeleteId === complaint.id;
-              const isEnteringCode = codeDeleteId === complaint.id;
-              const isDeleting = deletingId === complaint.id;
               const primaryTone = getCategoryTone(
                 complaint.categories[0] ?? 'Other Water Issue'
+              );
+              const expiryLabel = formatExpiryShort(
+                complaint.expiresAt,
+                language
               );
 
               return (
@@ -426,103 +378,15 @@ export function ComplaintsBoardPage({
                       )}
                     </div>
 
-                    <div className="delete-confirm-group">
-                      {isSameBrowserOwner ? (
-                        isConfirmingOwner ? (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-danger"
-                              disabled={isDeleting}
-                              onClick={() =>
-                                handleConfirmOwnerDelete(complaint.id)
-                              }
-                            >
-                              {isDeleting ? t.removingBtn : t.confirmDeleteBtn}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost"
-                              disabled={isDeleting}
-                              onClick={() => setConfirmDeleteId(null)}
-                            >
-                              {t.cancelBtn}
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-danger-ghost"
-                            onClick={() => {
-                              setActionError(null);
-                              setCodeDeleteId(null);
-                              setConfirmDeleteId(complaint.id);
-                            }}
-                          >
-                            {t.deleteBtn}
-                          </button>
-                        )
-                      ) : !isEnteringCode ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost delete-code-trigger"
-                          onClick={() => {
-                            setActionError(null);
-                            setConfirmDeleteId(null);
-                            setCodeInput('');
-                            setCodeDeleteId(complaint.id);
-                          }}
-                        >
-                          {t.deleteWithCodeBtn}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {isEnteringCode && (
-                    <form
-                      className="code-delete-form"
-                      onSubmit={(e) => handleCodeDeleteSubmit(e, complaint.id)}
-                    >
-                      <label
-                        htmlFor={`delete-code-${complaint.id}`}
-                        className="code-delete-label"
+                    {expiryLabel && (
+                      <span
+                        className="retention-expiry-pill"
+                        title={t.retentionBadge}
                       >
-                        {t.enterCodeLabel}
-                      </label>
-                      <div className="code-delete-controls">
-                        <input
-                          id={`delete-code-${complaint.id}`}
-                          type="text"
-                          className="text-input code-delete-input"
-                          placeholder="OC-XXXX-XXXX-XXXX"
-                          autoComplete="off"
-                          value={codeInput}
-                          onChange={(e) => setCodeInput(e.target.value)}
-                          disabled={isDeleting}
-                          required
-                        />
-                        <button
-                          type="submit"
-                          className="btn btn-danger"
-                          disabled={isDeleting || !codeInput.trim()}
-                        >
-                          {isDeleting ? t.verifyingBtn : t.verifyDeleteBtn}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          disabled={isDeleting}
-                          onClick={() => {
-                            setCodeDeleteId(null);
-                            setCodeInput('');
-                          }}
-                        >
-                          {t.cancelBtn}
-                        </button>
-                      </div>
-                    </form>
-                  )}
+                        {t.expiresOnLabel(expiryLabel)}
+                      </span>
+                    )}
+                  </div>
                 </article>
               );
             })}

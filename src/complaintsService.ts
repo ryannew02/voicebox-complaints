@@ -5,14 +5,12 @@ import {
   orderBy,
   query,
   Timestamp,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
-  auth,
   db,
-  getAnonymousIdToken,
   getAppCheckToken,
-  getOptionalAnonymousIdToken,
   getSignedInUserIdToken,
   getUserGeminiKey,
   handleFirestoreError,
@@ -21,6 +19,8 @@ import {
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   COMPLAINT_CATEGORIES,
+  REPORT_RETENTION_DAYS,
+  REPORT_RETENTION_MS,
   VALIDATION,
   type CommunityReportSummary,
   type Complaint,
@@ -60,6 +60,45 @@ function isValidCategory(value: unknown): value is ComplaintCategory {
   );
 }
 
+function parseFirestoreTimestamp(raw: unknown): Date | null {
+  if (raw instanceof Timestamp) {
+    return raw.toDate();
+  }
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw;
+  }
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    'seconds' in raw &&
+    typeof (raw as { seconds: unknown }).seconds === 'number'
+  ) {
+    return new Date((raw as { seconds: number }).seconds * 1000);
+  }
+  return null;
+}
+
+export function getRetentionCutoffDate(nowMs = Date.now()): Date {
+  return new Date(nowMs - REPORT_RETENTION_MS);
+}
+
+export function isWithinRetentionWindow(
+  createdAt: Date | null,
+  expiresAt: Date | null,
+  nowMs = Date.now()
+): boolean {
+  if (!createdAt || Number.isNaN(createdAt.getTime())) {
+    return false;
+  }
+  if (createdAt.getTime() < nowMs - REPORT_RETENTION_MS) {
+    return false;
+  }
+  if (expiresAt && expiresAt.getTime() <= nowMs) {
+    return false;
+  }
+  return true;
+}
+
 function parseMediaMeta(raw: unknown): ComplaintMediaMeta[] {
   if (!Array.isArray(raw)) return [];
   const parsed: ComplaintMediaMeta[] = [];
@@ -93,31 +132,35 @@ export function subscribeToComplaints(
   onData: (complaints: Complaint[]) => void,
   onError: (message: string) => void
 ): Unsubscribe {
+  const cutoffTimestamp = Timestamp.fromDate(getRetentionCutoffDate());
   const complaintsQuery = query(
     collection(db, COMPLAINTS_COLLECTION),
+    where('createdAt', '>=', cutoffTimestamp),
     orderBy('createdAt', 'desc'),
     limit(100)
   );
 
-  return onSnapshot(
+  let latestActiveItems: Complaint[] = [];
+
+  const unsubSnapshot = onSnapshot(
     complaintsQuery,
     (snapshot) => {
+      const nowMs = Date.now();
       const items: Complaint[] = [];
+
       for (const docSnap of snapshot.docs) {
         const data = docSnap.data();
-        const rawCreatedAt = data.createdAt;
-        let createdAt: Date | null = null;
-        if (rawCreatedAt instanceof Timestamp) {
-          createdAt = rawCreatedAt.toDate();
-        } else if (
-          rawCreatedAt &&
-          typeof rawCreatedAt === 'object' &&
-          'seconds' in rawCreatedAt &&
-          typeof (rawCreatedAt as { seconds: unknown }).seconds === 'number'
-        ) {
-          createdAt = new Date(
-            (rawCreatedAt as { seconds: number }).seconds * 1000
-          );
+        const createdAt = parseFirestoreTimestamp(data.createdAt);
+        const rawExpiresAt = parseFirestoreTimestamp(data.expiresAt);
+        const expiresAt =
+          rawExpiresAt ??
+          (createdAt
+            ? new Date(createdAt.getTime() + REPORT_RETENTION_MS)
+            : null);
+
+        // Enforce strict 30-day retention window so expired reports never appear in UI
+        if (!isWithinRetentionWindow(createdAt, expiresAt, nowMs)) {
+          continue;
         }
 
         let rawCategories: string[] = [];
@@ -161,8 +204,11 @@ export function subscribeToComplaints(
               : 'Anonymous',
           isAnonymous: Boolean(data.isAnonymous),
           createdAt,
+          expiresAt,
         });
       }
+
+      latestActiveItems = items;
       onData(items);
     },
     (err) => {
@@ -177,6 +223,28 @@ export function subscribeToComplaints(
       }
     }
   );
+
+  // Re-evaluate 30-day expiration every 60s so open browser tabs drop expired posts automatically
+  const expirySweepTimer =
+    typeof window !== 'undefined'
+      ? window.setInterval(() => {
+          const nowMs = Date.now();
+          const stillActive = latestActiveItems.filter((item) =>
+            isWithinRetentionWindow(item.createdAt, item.expiresAt, nowMs)
+          );
+          if (stillActive.length !== latestActiveItems.length) {
+            latestActiveItems = stillActive;
+            onData(stillActive);
+          }
+        }, 60_000)
+      : null;
+
+  return () => {
+    if (expirySweepTimer !== null) {
+      window.clearInterval(expirySweepTimer);
+    }
+    unsubSnapshot();
+  };
 }
 
 export async function createComplaint(
@@ -216,10 +284,7 @@ export async function createComplaint(
     );
   }
 
-  const [idToken, appCheckToken] = await Promise.all([
-    getOptionalAnonymousIdToken(),
-    getAppCheckToken(),
-  ]);
+  const appCheckToken = await getAppCheckToken();
 
   const formData = new FormData();
   formData.append('categories', JSON.stringify(uniqueCategories));
@@ -246,9 +311,6 @@ export async function createComplaint(
   return new Promise<CreateComplaintResult>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/complaints');
-    if (idToken) {
-      xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
-    }
     if (appCheckToken) {
       xhr.setRequestHeader('X-Firebase-AppCheck', appCheckToken);
     }
@@ -271,13 +333,20 @@ export async function createComplaint(
 
       if (xhr.status >= 200 && xhr.status < 300) {
         const id = typeof parsed.id === 'string' ? parsed.id : '';
-        const deleteCode =
-          typeof parsed.deleteCode === 'string' ? parsed.deleteCode : '';
-        if (!id || !deleteCode) {
+        const expiresAt =
+          typeof parsed.expiresAt === 'string' && parsed.expiresAt
+            ? parsed.expiresAt
+            : new Date(Date.now() + REPORT_RETENTION_MS).toISOString();
+        const retentionDays =
+          typeof parsed.retentionDays === 'number'
+            ? parsed.retentionDays
+            : REPORT_RETENTION_DAYS;
+
+        if (!id) {
           reject(new Error('Unexpected response from server. Please try again.'));
           return;
         }
-        resolve({ id, deleteCode });
+        resolve({ id, expiresAt, retentionDays });
         return;
       }
 
@@ -414,87 +483,6 @@ export async function decodeVoiceTranscript(
   return data as DecodedVoiceReport;
 }
 
-export async function fetchOwnedComplaintIds(): Promise<string[]> {
-  if (!auth.currentUser) {
-    return [];
-  }
-
-  try {
-    const [idToken, appCheckToken] = await Promise.all([
-      auth.currentUser.getIdToken(),
-      getAppCheckToken(),
-    ]);
-
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${idToken}`,
-    };
-    if (appCheckToken) {
-      headers['X-Firebase-AppCheck'] = appCheckToken;
-    }
-
-    const res = await fetch('/api/my-complaints', { headers });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { complaintIds?: unknown };
-    if (!Array.isArray(data.complaintIds)) return [];
-    return data.complaintIds.filter((id): id is string => typeof id === 'string');
-  } catch {
-    return [];
-  }
-}
-
-export async function deleteComplaintAsOwner(complaintId: string): Promise<void> {
-  const [idToken, appCheckToken] = await Promise.all([
-    getAnonymousIdToken(),
-    getAppCheckToken(),
-  ]);
-
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${idToken}`,
-  };
-  if (appCheckToken) {
-    headers['X-Firebase-AppCheck'] = appCheckToken;
-  }
-
-  const res = await fetch(`/api/complaints/${encodeURIComponent(complaintId)}`, {
-    method: 'DELETE',
-    headers,
-  });
-
-  if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(data.error || 'Could not delete this complaint.');
-  }
-}
-
-export async function deleteComplaintWithCode(
-  complaintId: string,
-  deleteCode: string
-): Promise<void> {
-  const trimmedCode = deleteCode.trim();
-  if (!trimmedCode) {
-    throw new Error('Please enter your deletion code.');
-  }
-
-  const appCheckToken = await getAppCheckToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (appCheckToken) {
-    headers['X-Firebase-AppCheck'] = appCheckToken;
-  }
-
-  const res = await fetch(`/api/complaints/${encodeURIComponent(complaintId)}`, {
-    method: 'DELETE',
-    headers,
-    body: JSON.stringify({ deleteCode: trimmedCode }),
-  });
-
-  if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(data.error || 'Invalid deletion code or complaint not found.');
-  }
-}
-
 export interface LoadedMediaItem {
   meta: ComplaintMediaMeta;
   url: string | null;
@@ -529,21 +517,24 @@ export function subscribeToComplaintMedia(
       const byMedia = new Map<string, Array<{ index: number; data: string }>>();
       for (const docSnap of snapshot.docs) {
         const d = docSnap.data();
-        if (
-          typeof d.mediaId === 'string' &&
-          typeof d.chunkIndex === 'number' &&
-          typeof d.data === 'string'
-        ) {
-          const arr = byMedia.get(d.mediaId) ?? [];
-          arr.push({ index: d.chunkIndex, data: d.data });
-          byMedia.set(d.mediaId, arr);
-        }
+        const mediaId = typeof d.mediaId === 'string' ? d.mediaId : '';
+        const chunkIndex =
+          typeof d.chunkIndex === 'number' ? d.chunkIndex : -1;
+        const chunkData = typeof d.data === 'string' ? d.data : '';
+        if (!mediaId || chunkIndex < 0 || !chunkData) continue;
+
+        const list = byMedia.get(mediaId) ?? [];
+        list.push({ index: chunkIndex, data: chunkData });
+        byMedia.set(mediaId, list);
       }
 
       const items: LoadedMediaItem[] = mediaList.map((meta) => {
-        const existingUrl = createdUrls.get(meta.id);
-        if (existingUrl) {
-          return { meta, url: existingUrl, ready: true };
+        if (createdUrls.has(meta.id)) {
+          return {
+            meta,
+            url: createdUrls.get(meta.id) ?? null,
+            ready: true,
+          };
         }
 
         const chunks = byMedia.get(meta.id) ?? [];
@@ -558,15 +549,26 @@ export function subscribeToComplaintMedia(
             return { meta, url: null, ready: false };
           }
         }
+
         return { meta, url: null, ready: false };
       });
 
       onUpdate(items);
     },
     (err) => {
-      onError?.(
-        err instanceof Error ? err.message : 'Unable to load media attachments.'
-      );
+      try {
+        handleFirestoreError(
+          err,
+          OperationType.LIST,
+          `${COMPLAINTS_COLLECTION}/${complaintId}/${MEDIA_CHUNKS_SUBCOLLECTION}`
+        );
+      } catch (structuredErr) {
+        onError?.(
+          structuredErr instanceof Error
+            ? structuredErr.message
+            : 'Unable to load media attachments.'
+        );
+      }
     }
   );
 

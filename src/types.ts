@@ -92,6 +92,10 @@ export interface PreparedMediaFile {
   previewUrl: string;
 }
 
+export const REPORT_RETENTION_DAYS = 30;
+export const REPORT_RETENTION_MS =
+  REPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
 export interface Complaint {
   id: string;
   categories: string[];
@@ -101,6 +105,7 @@ export interface Complaint {
   authorName: string;
   isAnonymous: boolean;
   createdAt: Date | null;
+  expiresAt: Date | null;
 }
 
 export interface NewComplaintInput {
@@ -115,7 +120,8 @@ export interface NewComplaintInput {
 
 export interface CreateComplaintResult {
   id: string;
-  deleteCode: string;
+  expiresAt: string;
+  retentionDays: number;
 }
 
 export interface ReportCategoryStat {

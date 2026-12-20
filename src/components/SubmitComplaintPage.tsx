@@ -25,11 +25,25 @@ import { formatFileSize, prepareMediaFile } from '../utils/mediaUpload';
 import { VoiceComplaintRecorder } from './VoiceComplaintRecorder';
 import { WaterCategoryCard } from './WaterCategoryCard';
 
+function formatExpirationDate(
+  isoDate: string,
+  language: SupportedLanguage
+): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  const locale =
+    language === 'pt' ? 'pt-BR' : language === 'es' ? 'es-ES' : 'en-US';
+  return new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(parsed);
+}
+
 interface SubmitComplaintPageProps {
   language: SupportedLanguage;
   isSignedIn: boolean;
   onRequestSignIn: () => Promise<SignInResult>;
-  onComplaintCreated: (complaintId: string) => void;
   onNavigateBoard: () => void;
 }
 
@@ -37,7 +51,6 @@ export function SubmitComplaintPage({
   language,
   isSignedIn,
   onRequestSignIn,
-  onComplaintCreated,
   onNavigateBoard,
 }: SubmitComplaintPageProps) {
   const t = TRANSLATIONS[language].submit;
@@ -68,9 +81,8 @@ export function SubmitComplaintPage({
   const [errorIsWaterOnly, setErrorIsWaterOnly] = useState(false);
   const [submittedInfo, setSubmittedInfo] = useState<{
     categories: ComplaintCategory[];
-    deleteCode: string;
+    expiresAt: string;
   } | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaFilesRef = useRef<PreparedMediaFile[]>([]);
@@ -220,22 +232,11 @@ export function SubmitComplaintPage({
     setMediaNotice(null);
   }
 
-  async function handleCopyCode(code: string) {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2500);
-    } catch {
-      setCopiedCode(false);
-    }
-  }
-
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
     setErrorIsWaterOnly(false);
     setSubmittedInfo(null);
-    setCopiedCode(false);
 
     if (selectedCategories.length < VALIDATION.CATEGORIES_MIN) {
       setErrorMessage(t.errSelectCategory);
@@ -279,8 +280,6 @@ export function SubmitComplaintPage({
         (pct) => setUploadPercent(pct)
       );
 
-      onComplaintCreated(result.id);
-
       for (const file of mediaFiles) {
         URL.revokeObjectURL(file.previewUrl);
       }
@@ -291,7 +290,7 @@ export function SubmitComplaintPage({
       setHoneypot('');
       setSubmittedInfo({
         categories: categoriesSnapshot,
-        deleteCode: result.deleteCode,
+        expiresAt: result.expiresAt,
       });
     } catch (err) {
       setErrorIsWaterOnly(err instanceof DiscardedReportError);
@@ -347,27 +346,15 @@ export function SubmitComplaintPage({
                   {t.publishedBodySuffix}
                 </span>
 
-                <div className="delete-code-card">
-                  <div className="delete-code-header">
-                    <strong>{t.saveCodeTitle}</strong>
-                    <span className="delete-code-hint">{t.saveCodeHint}</span>
-                  </div>
-                  <div className="delete-code-row">
-                    <code
-                      id="one-time-delete-code"
-                      className="delete-code-value"
-                    >
-                      {submittedInfo.deleteCode}
-                    </code>
-                    <button
-                      type="button"
-                      id="copy-delete-code-btn"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleCopyCode(submittedInfo.deleteCode)}
-                    >
-                      {copiedCode ? t.copied : t.copyCode}
-                    </button>
-                  </div>
+                <div className="retention-notice-card" id="retention-notice">
+                  <strong className="retention-notice-title">
+                    {t.retentionNoticeTitle}
+                  </strong>
+                  <span className="retention-notice-body">
+                    {t.retentionNoticeBody(
+                      formatExpirationDate(submittedInfo.expiresAt, language)
+                    )}
+                  </span>
                 </div>
 
                 <div className="alert-actions">

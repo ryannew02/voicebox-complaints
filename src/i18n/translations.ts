@@ -37,10 +37,8 @@ export interface TranslationBundle {
     publishedTitle: string;
     publishedBodyPrefix: string;
     publishedBodySuffix: string;
-    saveCodeTitle: string;
-    saveCodeHint: string;
-    copyCode: string;
-    copied: string;
+    retentionNoticeTitle: string;
+    retentionNoticeBody: (expiresDate: string) => string;
     viewBoardBtn: string;
     errorTitle: string;
     waterOnlyTitle: string;
@@ -97,7 +95,6 @@ export interface TranslationBundle {
     sortOldest: string;
     allCategories: string;
     loadErrorTitle: string;
-    actionErrorTitle: string;
     emptyTitle: string;
     emptyBody: string;
     emptyBtn: string;
@@ -109,14 +106,8 @@ export interface TranslationBundle {
     noDetailsPlaceholder: string;
     postedBy: string;
     attachmentsCount: (n: number) => string;
-    deleteBtn: string;
-    confirmDeleteBtn: string;
-    removingBtn: string;
-    cancelBtn: string;
-    deleteWithCodeBtn: string;
-    enterCodeLabel: string;
-    verifyDeleteBtn: string;
-    verifyingBtn: string;
+    expiresOnLabel: (dateStr: string) => string;
+    retentionBadge: string;
     justNow: string;
   };
   report: {
@@ -249,10 +240,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       publishedTitle: 'Complaint published',
       publishedBodyPrefix: 'Your water report tagged ',
       publishedBodySuffix: ' is now live on the Public Complaints board.',
-      saveCodeTitle: 'Save this code to delete your post later',
-      saveCodeHint: 'Works from any device · Shown once only',
-      copyCode: 'Copy code',
-      copied: 'Copied!',
+      retentionNoticeTitle: 'Active for 30 days',
+      retentionNoticeBody: (expiresDate) =>
+        `Reports remain active on the public board for 30 days before automatically expiring (expires ${expiresDate}).`,
       viewBoardBtn: 'View Public Complaints',
       errorTitle: 'Please check your report',
       waterOnlyTitle: 'Water issues only',
@@ -284,7 +274,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       uploadingMedia: 'Uploading...',
       validatingPublishing: 'Publishing...',
       submittingAsPrefix: 'Posting as ',
-      submittingAsSuffix: ' · You will receive a one-time deletion code.',
+      submittingAsSuffix:
+        ' · Reports remain active for 30 days before expiring automatically.',
       anonymousLabel: 'Anonymous',
       communityMemberLabel: 'Community Member',
       publishingBtn: 'Publishing...',
@@ -300,7 +291,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     board: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Public water complaints',
-      lead: 'Filter community water reports, view photos or videos, or open the Community Report.',
+      lead: 'Showing active community water reports from the last 30 days. Reports expire automatically after 30 days.',
       fileComplaintBtn: 'Report Issue',
       generateReportBtn: 'Community Report',
       searchPlaceholder: 'Search keyword, water category, or neighborhood...',
@@ -310,17 +301,16 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       sortOldest: 'Oldest first',
       allCategories: 'All',
       loadErrorTitle: 'Could not load complaints',
-      actionErrorTitle: 'Action failed',
-      emptyTitle: 'No water complaints yet',
+      emptyTitle: 'No active water complaints',
       emptyBody:
-        'Be the first to report a water issue in your neighborhood. Submitted reports appear here immediately.',
+        'Be the first to report a water issue in your neighborhood. Submitted reports remain active here for 30 days.',
       emptyBtn: 'Submit the First Report',
       noMatchTitle: 'No matching complaints',
       noMatchBody: (total) =>
-        `No entries matched your current filters. Reset filters to view all ${total} reports.`,
+        `No entries matched your current filters. Reset filters to view all ${total} active reports.`,
       resetFiltersBtn: 'Reset Filters',
       showingMeta: (shown, total, catCount) =>
-        `Showing ${shown} of ${total} ${total === 1 ? 'report' : 'reports'}${
+        `Showing ${shown} of ${total} active ${total === 1 ? 'report' : 'reports'} (30-day window)${
           catCount > 0
             ? ` · ${catCount} ${catCount === 1 ? 'category' : 'categories'}`
             : ''
@@ -329,22 +319,16 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       noDetailsPlaceholder: 'No additional details provided.',
       postedBy: 'Posted by',
       attachmentsCount: (n) => `${n} ${n === 1 ? 'attachment' : 'attachments'}`,
-      deleteBtn: 'Delete',
-      confirmDeleteBtn: 'Confirm delete',
-      removingBtn: 'Removing...',
-      cancelBtn: 'Cancel',
-      deleteWithCodeBtn: 'Delete with code',
-      enterCodeLabel: 'Enter one-time deletion code:',
-      verifyDeleteBtn: 'Delete Post',
-      verifyingBtn: 'Verifying...',
+      expiresOnLabel: (dateStr) => `Expires ${dateStr}`,
+      retentionBadge: '30-day active window',
       justNow: 'Just now',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Community Report for Government & SABESP',
-      lead: 'Summarizes all public water complaints into a clear, formal report on behalf of residents.',
+      lead: 'Summarizes active public water complaints (up to 30 days) into a clear, formal report on behalf of residents.',
       timeframeLabel: 'Timeframe',
-      timeframeAll: 'All recorded reports',
+      timeframeAll: 'All active reports (30 days)',
       timeframe30d: 'Last 30 days',
       timeframe7d: 'Last 7 days',
       generateBtn: 'Generate Report',
@@ -367,9 +351,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       sectionObservations: 'Key Resident Observations & Evidence',
       sectionActions: 'Requested Actions from SABESP & Public Authorities',
       sectionClosing: 'Closing Statement',
-      emptyStateTitle: 'No complaints to summarize yet',
+      emptyStateTitle: 'No active complaints to summarize yet',
       emptyStateBody:
-        'Once residents submit water reports, OndaClara will summarize them here into a formal report for SABESP and public authorities.',
+        'Once residents submit water reports, OndaClara will summarize active reports from the last 30 days into a formal report for SABESP and public authorities.',
       emptyStateBtn: 'Submit a Water Report',
       errorTitle: 'Could not generate report',
     },
@@ -413,7 +397,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         {
           num: '01',
           title: 'Zero-Login Posting',
-          body: 'Submit reports immediately without an account. Public posts never expose user IDs, and one-time deletion codes work from any device.',
+          body: 'Submit reports immediately without an account. Public posts never expose user IDs, and reports remain active for 30 days before automatically expiring.',
         },
         {
           num: '02',
@@ -513,10 +497,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       publishedBodyPrefix: 'Seu registro em ',
       publishedBodySuffix:
         ' já está visível no mural de Reclamações Públicas.',
-      saveCodeTitle: 'Guarde este código para excluir sua postagem depois',
-      saveCodeHint: 'Funciona em qualquer dispositivo · Exibido apenas uma vez',
-      copyCode: 'Copiar código',
-      copied: 'Copiado!',
+      retentionNoticeTitle: 'Ativo por 30 dias',
+      retentionNoticeBody: (expiresDate) =>
+        `Os relatos permanecem ativos no mural público por 30 dias antes de expirarem automaticamente (expira em ${expiresDate}).`,
       viewBoardBtn: 'Ver Reclamações Públicas',
       errorTitle: 'Verifique seu relato',
       waterOnlyTitle: 'Apenas problemas de água',
@@ -549,7 +532,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       uploadingMedia: 'Enviando...',
       validatingPublishing: 'Publicando...',
       submittingAsPrefix: 'Publicando como ',
-      submittingAsSuffix: ' · Você receberá um código único de exclusão.',
+      submittingAsSuffix:
+        ' · Os relatos permanecem ativos por 30 dias antes de expirarem automaticamente.',
       anonymousLabel: 'Anônimo',
       communityMemberLabel: 'Morador(a)',
       publishingBtn: 'Publicando...',
@@ -565,7 +549,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     board: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Reclamações públicas de água',
-      lead: 'Filtre relatos da comunidade, veja fotos e vídeos ou abra o Relatório Comunitário.',
+      lead: 'Exibindo relatos ativos de água dos últimos 30 dias. Os relatos expiram automaticamente após 30 dias.',
       fileComplaintBtn: 'Registrar Problema',
       generateReportBtn: 'Relatório Comunitário',
       searchPlaceholder: 'Buscar palavra-chave, categoria ou bairro...',
@@ -575,17 +559,16 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       sortOldest: 'Mais antigas',
       allCategories: 'Todas',
       loadErrorTitle: 'Não foi possível carregar as reclamações',
-      actionErrorTitle: 'Falha na ação',
-      emptyTitle: 'Nenhuma reclamação de água ainda',
+      emptyTitle: 'Nenhuma reclamação ativa de água',
       emptyBody:
-        'Seja a primeira pessoa a documentar um problema de água no seu bairro. Os relatos aparecem aqui na hora.',
+        'Seja a primeira pessoa a documentar um problema de água no seu bairro. Os relatos permanecem ativos aqui por 30 dias.',
       emptyBtn: 'Enviar o Primeiro Relato',
       noMatchTitle: 'Nenhuma reclamação encontrada',
       noMatchBody: (total) =>
-        `Nenhum registro corresponde aos filtros selecionados. Limpe os filtros para ver todos os ${total} relatos.`,
+        `Nenhum registro corresponde aos filtros selecionados. Limpe os filtros para ver todos os ${total} relatos ativos.`,
       resetFiltersBtn: 'Limpar Filtros',
       showingMeta: (shown, total, catCount) =>
-        `Exibindo ${shown} de ${total} ${total === 1 ? 'relato' : 'relatos'}${
+        `Exibindo ${shown} de ${total} ${total === 1 ? 'relato ativo' : 'relatos ativos'} (janela de 30 dias)${
           catCount > 0
             ? ` · ${catCount} ${catCount === 1 ? 'categoria' : 'categorias'}`
             : ''
@@ -594,22 +577,16 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       noDetailsPlaceholder: 'Nenhum detalhe adicional informado.',
       postedBy: 'Publicado por',
       attachmentsCount: (n) => `${n} ${n === 1 ? 'anexo' : 'anexos'}`,
-      deleteBtn: 'Excluir',
-      confirmDeleteBtn: 'Confirmar exclusão',
-      removingBtn: 'Removendo...',
-      cancelBtn: 'Cancelar',
-      deleteWithCodeBtn: 'Excluir com código',
-      enterCodeLabel: 'Digite o código único de exclusão:',
-      verifyDeleteBtn: 'Excluir Postagem',
-      verifyingBtn: 'Verificando...',
+      expiresOnLabel: (dateStr) => `Expira em ${dateStr}`,
+      retentionBadge: 'Janela ativa de 30 dias',
       justNow: 'Agora mesmo',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Relatório Comunitário para Governo e SABESP',
-      lead: 'Consolida todas as reclamações públicas de água em um relatório formal em nome dos moradores.',
+      lead: 'Consolida as reclamações públicas ativas de água (até 30 dias) em um relatório formal em nome dos moradores.',
       timeframeLabel: 'Período',
-      timeframeAll: 'Todos os registros',
+      timeframeAll: 'Todos os relatos ativos (30 dias)',
       timeframe30d: 'Últimos 30 dias',
       timeframe7d: 'Últimos 7 dias',
       generateBtn: 'Gerar Relatório',
@@ -632,9 +609,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       sectionObservations: 'Principais Relatos e Evidências da Comunidade',
       sectionActions: 'Providências Solicitadas à SABESP e ao Poder Público',
       sectionClosing: 'Considerações Finais',
-      emptyStateTitle: 'Ainda não há reclamações para resumir',
+      emptyStateTitle: 'Ainda não há reclamações ativas para resumir',
       emptyStateBody:
-        'Assim que moradores registrarem ocorrências de água, a OndaClara consolidará os dados aqui em um relatório formal para a SABESP e o governo.',
+        'Assim que moradores registrarem ocorrências de água, a OndaClara consolidará aqui os relatos ativos dos últimos 30 dias em um relatório formal para a SABESP e o governo.',
       emptyStateBtn: 'Registrar Problema de Água',
       errorTitle: 'Não foi possível gerar o relatório',
     },
@@ -678,7 +655,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         {
           num: '01',
           title: 'Envio Sem Login',
-          body: 'Publique na hora sem conta. Nenhum ID de usuário fica exposto no mural e o código único funciona em qualquer dispositivo.',
+          body: 'Publique na hora sem conta. Nenhum ID de usuário fica exposto no mural e os relatos permanecem ativos por 30 dias antes de expirarem automaticamente.',
         },
         {
           num: '02',
@@ -782,10 +759,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       publishedBodyPrefix: 'Tu reporte en ',
       publishedBodySuffix:
         ' ya está publicado en el tablero de Quejas Públicas.',
-      saveCodeTitle: 'Guarda este código para eliminar tu publicación más tarde',
-      saveCodeHint: 'Funciona desde cualquier dispositivo · Se muestra una sola vez',
-      copyCode: 'Copiar código',
-      copied: '¡Copiado!',
+      retentionNoticeTitle: 'Activo por 30 días',
+      retentionNoticeBody: (expiresDate) =>
+        `Los reportes permanecen activos en el tablero público durante 30 días antes de expirar automáticamente (expira el ${expiresDate}).`,
       viewBoardBtn: 'Ver Quejas Públicas',
       errorTitle: 'Revisa tu reporte',
       waterOnlyTitle: 'Solo reportes de agua',
@@ -818,7 +794,8 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       uploadingMedia: 'Subiendo...',
       validatingPublishing: 'Publicando...',
       submittingAsPrefix: 'Publicando como ',
-      submittingAsSuffix: ' · Recibirás un código único de eliminación.',
+      submittingAsSuffix:
+        ' · Los reportes permanecen activos durante 30 días antes de expirar automáticamente.',
       anonymousLabel: 'Anónimo',
       communityMemberLabel: 'Residente',
       publishingBtn: 'Publicando...',
@@ -834,7 +811,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     board: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Quejas públicas de agua',
-      lead: 'Filtra reportes de la comunidad, revisa fotos y videos o abre el Informe Comunitario.',
+      lead: 'Mostrando reportes comunitarios activos de agua de los últimos 30 días. Los reportes expiran automáticamente después de 30 días.',
       fileComplaintBtn: 'Reportar Problema',
       generateReportBtn: 'Informe Comunitario',
       searchPlaceholder: 'Buscar palabra clave, categoría o barrio...',
@@ -844,17 +821,16 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       sortOldest: 'Más antiguos',
       allCategories: 'Todas',
       loadErrorTitle: 'No se pudieron cargar las quejas',
-      actionErrorTitle: 'Acción fallida',
-      emptyTitle: 'Aún no hay quejas de agua',
+      emptyTitle: 'No hay quejas de agua activas',
       emptyBody:
-        'Sé la primera persona en documentar un problema de agua en tu barrio. Los reportes aparecerán aquí de inmediato.',
+        'Sé la primera persona en documentar un problema de agua en tu barrio. Los reportes enviados permanecen activos aquí durante 30 días.',
       emptyBtn: 'Enviar el Primer Reporte',
       noMatchTitle: 'No hay reportes coincidentes',
       noMatchBody: (total) =>
-        `Ningún registro coincide con tus filtros actuales. Restablece los filtros para ver los ${total} reportes.`,
+        `Ningún registro coincide con tus filtros actuales. Restablece los filtros para ver los ${total} reportes activos.`,
       resetFiltersBtn: 'Restablecer Filtros',
       showingMeta: (shown, total, catCount) =>
-        `Mostrando ${shown} de ${total} ${total === 1 ? 'reporte' : 'reportes'}${
+        `Mostrando ${shown} de ${total} ${total === 1 ? 'reporte activo' : 'reportes activos'} (ventana de 30 días)${
           catCount > 0
             ? ` · ${catCount} ${catCount === 1 ? 'categoría' : 'categorías'}`
             : ''
@@ -863,22 +839,16 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       noDetailsPlaceholder: 'No se proporcionaron detalles adicionales.',
       postedBy: 'Publicado por',
       attachmentsCount: (n) => `${n} ${n === 1 ? 'adjunto' : 'adjuntos'}`,
-      deleteBtn: 'Eliminar',
-      confirmDeleteBtn: 'Confirmar eliminación',
-      removingBtn: 'Eliminando...',
-      cancelBtn: 'Cancelar',
-      deleteWithCodeBtn: 'Eliminar con código',
-      enterCodeLabel: 'Ingresa el código único de eliminación:',
-      verifyDeleteBtn: 'Eliminar Reporte',
-      verifyingBtn: 'Verificando...',
+      expiresOnLabel: (dateStr) => `Expira el ${dateStr}`,
+      retentionBadge: 'Ventana activa de 30 días',
       justNow: 'Ahora mismo',
     },
     report: {
       kicker: 'Sua voz, Sua comunidade.',
       heading: 'Informe Comunitario para Gobierno y SABESP',
-      lead: 'Resume todas las quejas públicas de agua en un informe formal en nombre de los residentes.',
+      lead: 'Resume las quejas públicas activas de agua (hasta 30 días) en un informe formal en nombre de los residentes.',
       timeframeLabel: 'Período',
-      timeframeAll: 'Todos los reportes',
+      timeframeAll: 'Todos los reportes activos (30 días)',
       timeframe30d: 'Últimos 30 días',
       timeframe7d: 'Últimos 7 días',
       generateBtn: 'Generar Informe',
@@ -901,9 +871,9 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       sectionObservations: 'Observaciones y Evidencias Clave de los Residentes',
       sectionActions: 'Acciones Solicitadas a SABESP y Autoridades Públicas',
       sectionClosing: 'Declaración de Cierre',
-      emptyStateTitle: 'Aún no hay quejas para resumir',
+      emptyStateTitle: 'Aún no hay quejas activas para resumir',
       emptyStateBody:
-        'Cuando los residentes envíen reportes de agua, OndaClara los sintetizará aquí en un informe formal para SABESP y el gobierno.',
+        'Cuando los residentes envíen reportes de agua, OndaClara sintetizará aquí los reportes activos de los últimos 30 días en un informe formal para SABESP y el gobierno.',
       emptyStateBtn: 'Enviar un Reporte de Agua',
       errorTitle: 'No se pudo generar el informe',
     },
@@ -947,7 +917,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
         {
           num: '01',
           title: 'Envío Sin Registro',
-          body: 'Publica de inmediato sin cuenta. No se exponen identificadores de usuario y el código único funciona desde cualquier dispositivo.',
+          body: 'Publica de inmediato sin cuenta. No se exponen identificadores de usuario y los reportes permanecen activos durante 30 días antes de expirar automáticamente.',
         },
         {
           num: '02',
