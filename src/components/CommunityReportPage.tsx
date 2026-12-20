@@ -12,7 +12,7 @@ import {
   type CommunityReportSummary,
   type SupportedLanguage,
 } from '../types';
-import { shareCommunityReportToInstagram } from '../utils/instagramStoryCard';
+import { ReportShareModal } from './ReportShareModal';
 
 interface CommunityReportPageProps {
   language: SupportedLanguage;
@@ -23,6 +23,20 @@ interface CommunityReportPageProps {
 }
 
 type ReportTimeframe = 'all' | '30d' | '7d';
+
+function getInitialTimeframeFromUrl(): ReportTimeframe {
+  if (typeof window === 'undefined') return 'all';
+  try {
+    const daysParam = Number(
+      new URLSearchParams(window.location.search).get('days')
+    );
+    if (daysParam === 7) return '7d';
+    if (daysParam === 30) return '30d';
+  } catch {
+    // Ignore URL parsing issues
+  }
+  return 'all';
+}
 
 export function CommunityReportPage({
   language,
@@ -35,12 +49,14 @@ export function CommunityReportPage({
   const authT = TRANSLATIONS[language].auth;
   const discT = TRANSLATIONS[language].disclaimer;
 
-  const [timeframe, setTimeframe] = useState<ReportTimeframe>('all');
+  const [timeframe, setTimeframe] = useState<ReportTimeframe>(() =>
+    getInitialTimeframeFromUrl()
+  );
   const [summary, setSummary] = useState<CommunityReportSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [sharingInstagram, setSharingInstagram] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareToast, setShareToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -93,6 +109,17 @@ export function CommunityReportPage({
   );
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!window.location.pathname.startsWith('/report')) return;
+    const days = timeframe === '7d' ? '7' : '30';
+    const nextUrl = `/report?days=${days}&lang=${language}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (currentUrl !== nextUrl) {
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [language, timeframe]);
+
+  useEffect(() => {
     if (!isSignedIn) {
       setSummary(null);
       return;
@@ -130,33 +157,7 @@ export function CommunityReportPage({
 
   const hasReport = Boolean(summary && summary.stats.totalComplaints > 0);
 
-  async function handleShareInstagram() {
-    if (!summary || summary.stats.totalComplaints === 0 || sharingInstagram) {
-      return;
-    }
-    setSharingInstagram(true);
-    setErrorMessage(null);
-    setShareToast(null);
-    try {
-      const outcome = await shareCommunityReportToInstagram(summary, language);
-      if (outcome.method === 'cancelled') {
-        return;
-      }
-      if (outcome.method === 'web-share') {
-        showShareToast(t.shareToastShared);
-      } else {
-        showShareToast(
-          outcome.captionCopied
-            ? t.shareToastDownloadedAndCopied
-            : t.shareToastDownloadedOnly
-        );
-      }
-    } catch {
-      setErrorMessage(t.shareError);
-    } finally {
-      setSharingInstagram(false);
-    }
-  }
+
 
   return (
     <section className="report-page" aria-labelledby="report-heading">
@@ -262,11 +263,10 @@ export function CommunityReportPage({
 
               <button
                 type="button"
-                id="share-instagram-btn"
-                className="btn btn-secondary btn-instagram-share"
-                disabled={!hasReport || loading || sharingInstagram}
-                aria-busy={sharingInstagram}
-                onClick={() => void handleShareInstagram()}
+                id="share-report-btn"
+                className="btn btn-secondary btn-share-trigger"
+                disabled={!hasReport || loading}
+                onClick={() => setShareModalOpen(true)}
               >
                 <svg
                   width="17"
@@ -274,20 +274,18 @@ export function CommunityReportPage({
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="2"
+                  strokeWidth="2.1"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   aria-hidden="true"
                 >
-                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-                  <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                  <circle cx="18" cy="5" r="3" />
+                  <circle cx="6" cy="12" r="3" />
+                  <circle cx="18" cy="19" r="3" />
+                  <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                  <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
                 </svg>
-                <span>
-                  {sharingInstagram
-                    ? t.sharingInstagramBtn
-                    : t.shareInstagramBtn}
-                </span>
+                <span>{t.shareBtn}</span>
               </button>
             </div>
           </div>
@@ -467,6 +465,18 @@ export function CommunityReportPage({
             </article>
           )}
         </>
+      )}
+
+      {hasReport && summary && (
+        <ReportShareModal
+          isOpen={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          summary={summary}
+          language={language}
+          timeframe={timeframe}
+          onToast={showShareToast}
+          onError={(msg) => setErrorMessage(msg)}
+        />
       )}
 
       {shareToast && (

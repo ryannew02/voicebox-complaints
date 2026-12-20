@@ -137,6 +137,21 @@ export interface TranslationBundle {
     copyReportBtn: string;
     copiedReportBtn: string;
     printReportBtn: string;
+    shareBtn: string;
+    shareModalTitle: string;
+    shareModalSubtitle: string;
+    sharePlatformWhatsapp: string;
+    sharePlatformInstagram: string;
+    sharePlatformFacebook: string;
+    sharePlatformX: string;
+    sharePlatformEmail: string;
+    shareCopyLinkLabel: string;
+    shareCopyBtn: string;
+    shareCopiedBtn: string;
+    shareInstagramPreparing: string;
+    shareToastInstagramDesktop: string;
+    shareToastInstagramDownloadedOnly: string;
+    shareToastLinkCopied: string;
     shareInstagramBtn: string;
     sharingInstagramBtn: string;
     shareToastDownloadedAndCopied: string;
@@ -370,6 +385,23 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copy Formal Report',
       copiedReportBtn: 'Copied!',
       printReportBtn: 'Print / Save PDF',
+      shareBtn: 'Share',
+      shareModalTitle: 'Share report',
+      shareModalSubtitle:
+        'Share a live link with rich preview or save an Instagram Story card.',
+      sharePlatformWhatsapp: 'WhatsApp',
+      sharePlatformInstagram: 'Instagram',
+      sharePlatformFacebook: 'Facebook',
+      sharePlatformX: 'X',
+      sharePlatformEmail: 'Email',
+      shareCopyLinkLabel: 'Shareable link',
+      shareCopyBtn: 'Copy',
+      shareCopiedBtn: 'Copied!',
+      shareInstagramPreparing: 'Preparing...',
+      shareToastInstagramDesktop:
+        'Link copied & Story card downloaded for Instagram',
+      shareToastInstagramDownloadedOnly: 'Story card downloaded for Instagram',
+      shareToastLinkCopied: 'Report link copied!',
       shareInstagramBtn: 'Share to Instagram',
       sharingInstagramBtn: 'Preparing image...',
       shareToastDownloadedAndCopied:
@@ -651,6 +683,23 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copiar Relatório Formal',
       copiedReportBtn: 'Copiado!',
       printReportBtn: 'Imprimir / Salvar PDF',
+      shareBtn: 'Compartilhar',
+      shareModalTitle: 'Compartilhar relatório',
+      shareModalSubtitle:
+        'Compartilhe o link com prévia ou baixe o cartão Story para Instagram.',
+      sharePlatformWhatsapp: 'WhatsApp',
+      sharePlatformInstagram: 'Instagram',
+      sharePlatformFacebook: 'Facebook',
+      sharePlatformX: 'X',
+      sharePlatformEmail: 'E-mail',
+      shareCopyLinkLabel: 'Link compartilhável',
+      shareCopyBtn: 'Copiar',
+      shareCopiedBtn: 'Copiado!',
+      shareInstagramPreparing: 'Preparando...',
+      shareToastInstagramDesktop:
+        'Link copiado e cartão Story baixado para o Instagram',
+      shareToastInstagramDownloadedOnly: 'Cartão Story baixado para o Instagram',
+      shareToastLinkCopied: 'Link do relatório copiado!',
       shareInstagramBtn: 'Compartilhar no Instagram',
       sharingInstagramBtn: 'Preparando imagem...',
       shareToastDownloadedAndCopied:
@@ -936,6 +985,23 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       copyReportBtn: 'Copiar Informe Formal',
       copiedReportBtn: '¡Copiado!',
       printReportBtn: 'Imprimir / Guardar PDF',
+      shareBtn: 'Compartir',
+      shareModalTitle: 'Compartir informe',
+      shareModalSubtitle:
+        'Comparte el enlace con vista previa o guarda la tarjeta Story para Instagram.',
+      sharePlatformWhatsapp: 'WhatsApp',
+      sharePlatformInstagram: 'Instagram',
+      sharePlatformFacebook: 'Facebook',
+      sharePlatformX: 'X',
+      sharePlatformEmail: 'Correo',
+      shareCopyLinkLabel: 'Enlace para compartir',
+      shareCopyBtn: 'Copiar',
+      shareCopiedBtn: '¡Copiado!',
+      shareInstagramPreparing: 'Preparando...',
+      shareToastInstagramDesktop:
+        'Enlace copiado y tarjeta Story descargada para Instagram',
+      shareToastInstagramDownloadedOnly: 'Tarjeta Story descargada para Instagram',
+      shareToastLinkCopied: '¡Enlace del informe copiado!',
       shareInstagramBtn: 'Compartir en Instagram',
       sharingInstagramBtn: 'Preparando imagen...',
       shareToastDownloadedAndCopied:
@@ -1080,6 +1146,17 @@ export function getBcp47ForLanguage(lang: SupportedLanguage): string {
 
 export function detectInitialLanguage(): SupportedLanguage {
   if (typeof window === 'undefined') return 'en';
+  try {
+    const urlLang = new URLSearchParams(window.location.search)
+      .get('lang')
+      ?.trim()
+      .toLowerCase();
+    if (urlLang === 'en' || urlLang === 'pt' || urlLang === 'es') {
+      return urlLang;
+    }
+  } catch {
+    // Ignore malformed query string errors
+  }
   try {
     const saved = window.localStorage.getItem('ondaclara_lang');
     if (saved === 'en' || saved === 'pt' || saved === 'es') {

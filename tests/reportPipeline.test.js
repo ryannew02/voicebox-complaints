@@ -21,6 +21,13 @@ import {
   INSTAGRAM_STORY_FILENAME,
 } from '../instagramShareHelpers.js';
 import { generateCommunityReport } from '../reportSynthesizer.js';
+import {
+  buildReportOpenGraphData,
+  buildShareReportUrl,
+  buildSocialShareSummary,
+  injectOpenGraphMeta,
+  parseShareReportParams,
+} from '../shareMetadata.js';
 import { createApp, purgeExpiredComplaints } from '../server.js';
 import {
   sortComplaintsByTraction,
@@ -1734,5 +1741,155 @@ describe('6. Instagram Story share helpers (EN / PT / ES)', () => {
     assert.match(esCap, /5 reportes de residentes/);
     assert.match(esCap, /Corte de Agua/);
     assert.match(esCap, /#AguaLimpia/);
+  });
+});
+
+describe('7. Shareable report URLs & SSR Open Graph meta previews', () => {
+  it('parses days/lang query params safely and builds canonical share URLs', () => {
+    assert.deepEqual(parseShareReportParams({}), {
+      days: 30,
+      timeframe: '30d',
+      language: 'en',
+    });
+    assert.deepEqual(parseShareReportParams({ days: '7', lang: 'PT' }), {
+      days: 7,
+      timeframe: '7d',
+      language: 'pt',
+    });
+    assert.deepEqual(parseShareReportParams({ days: '999', lang: 'xx' }), {
+      days: 30,
+      timeframe: '30d',
+      language: 'en',
+    });
+    assert.equal(
+      buildShareReportUrl({
+        baseUrl: 'http://localhost:8080',
+        timeframe: '7d',
+        language: 'es',
+      }),
+      'https://ondaclara-water.cloud.run/report?days=7&lang=es'
+    );
+    assert.equal(
+      buildShareReportUrl({
+        baseUrl: 'https://evil.example.com',
+        timeframe: 'all',
+        language: 'pt',
+      }),
+      'https://ondaclara-water.cloud.run/report?days=30&lang=pt'
+    );
+  });
+
+  it('escapes HTML/XSS characters inside injected Open Graph tags', () => {
+    const og = buildReportOpenGraphData({
+      summary: {
+        stats: {
+          totalComplaints: 3,
+          topCategory: 'Water Outage',
+          dateRangeLabel: 'Dec 1 – Dec 20, 2026',
+        },
+        report: {
+          executiveSummary:
+            'Test <script>alert("xss")</script> & \'quotes\' reported by residents.',
+        },
+      },
+      language: 'en',
+      days: 30,
+      baseUrl: 'https://ondaclara-water.cloud.run',
+    });
+    const html = injectOpenGraphMeta(
+      '<html><head><title>Old</title><!-- OG_META_START --><meta name="old" /><!-- OG_META_END --></head><body></body></html>',
+      og
+    );
+    assert.ok(!html.includes('<script>alert'));
+    assert.ok(html.includes('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;'));
+    assert.ok(html.includes('property="og:image" content="https://ondaclara-water.cloud.run/og-report-en.png"'));
+    assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
+    assert.ok(!html.includes('name="old"'));
+
+    const socialSummary = buildSocialShareSummary({
+      summary: {
+        stats: { totalComplaints: 3, topCategory: 'Water Outage' },
+        report: { executiveSummary: 'No running water for two mornings.' },
+      },
+      language: 'en',
+      primaryIssueLabel: 'Water Outage',
+    });
+    assert.match(socialSummary, /3 resident reports \(Water Outage\)/);
+  });
+
+  it('serves dynamic localized Open Graph HTML on GET /report?days=&lang= and valid 1200x630 PNG banners', async () => {
+    for (const lang of ['en', 'pt', 'es']) {
+      const filePath = `public/og-report-${lang}.png`;
+      assert.ok(fs.existsSync(filePath), `Missing ${filePath}`);
+      const buf = fs.readFileSync(filePath);
+      assert.equal(buf.subarray(0, 4).toString('hex'), '89504e47');
+    }
+
+    const ogDb = createInMemoryFirestore();
+    const nowMs7 = Date.parse('2026-12-20T12:00:00.000Z');
+    ogDb.seedComplaint('recent-outage', {
+      categories: ['Water Outage'],
+      details: 'No running water on Rua das Flores since morning.',
+      media: [],
+      upvoteCount: 4,
+      createdAt: new Date(nowMs7 - 2 * DAY_MS),
+      expiresAt: new Date(nowMs7 + 28 * DAY_MS),
+    });
+    ogDb.seedComplaint('recent-outage-2', {
+      categories: ['Water Outage'],
+      details: 'No water service on Rua Azul tonight.',
+      media: [],
+      upvoteCount: 1,
+      createdAt: new Date(nowMs7 - 3 * DAY_MS),
+      expiresAt: new Date(nowMs7 + 27 * DAY_MS),
+    });
+    ogDb.seedComplaint('older-pressure', {
+      categories: ['Low Water Pressure'],
+      details: 'Very weak water pressure in the apartment.',
+      media: [],
+      upvoteCount: 0,
+      createdAt: new Date(nowMs7 - 15 * DAY_MS),
+      expiresAt: new Date(nowMs7 + 15 * DAY_MS),
+    });
+
+    const app = createApp({
+      adminDb: ogDb,
+      adminAuth: { async verifyIdToken() { throw new Error('n/a'); } },
+      adminAppCheck: { async verifyToken() { return {}; } },
+      nowFn: () => new Date(nowMs7),
+      purgeIntervalMs: 0,
+    });
+    const srv = await new Promise((resolve) => {
+      const sObj = app.listen(0, '127.0.0.1', () => resolve(sObj));
+    });
+
+    try {
+      const port = srv.address().port;
+
+      const enRes = await fetch(`http://127.0.0.1:${port}/report?days=30&lang=en`);
+      assert.equal(enRes.status, 200);
+      assert.match(enRes.headers.get('content-type') || '', /text\/html/);
+      const enHtml = await enRes.text();
+      assert.match(enHtml, /property="og:title" content="OndaClara Community Water Report — 3 Resident Reports \(Water Outage\)"/);
+      assert.match(enHtml, /property="og:image" content="https:\/\/ondaclara-water\.cloud\.run\/og-report-en\.png"/);
+      assert.match(enHtml, /property="og:image:width" content="1200"/);
+      assert.match(enHtml, /property="og:image:height" content="630"/);
+      assert.match(enHtml, /property="og:url" content="https:\/\/ondaclara-water\.cloud\.run\/report\?days=30&amp;lang=en"/);
+      assert.match(enHtml, /property="og:type" content="website"/);
+      assert.match(enHtml, /name="twitter:card" content="summary_large_image"/);
+
+      const ptRes = await fetch(`http://127.0.0.1:${port}/report?days=7&lang=pt`);
+      const ptHtml = await ptRes.text();
+      assert.match(ptHtml, /2 Relatos de Moradores \(Falta de Água\)/);
+      assert.match(ptHtml, /property="og:image" content="https:\/\/ondaclara-water\.cloud\.run\/og-report-pt\.png"/);
+      assert.match(ptHtml, /property="og:locale" content="pt_BR"/);
+
+      const esRes = await fetch(`http://127.0.0.1:${port}/report?days=30&lang=es`);
+      const esHtml = await esRes.text();
+      assert.match(esHtml, /3 Reportes de Residentes \(Corte de Agua\)/);
+      assert.match(esHtml, /property="og:image" content="https:\/\/ondaclara-water\.cloud\.run\/og-report-es\.png"/);
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
   });
 });

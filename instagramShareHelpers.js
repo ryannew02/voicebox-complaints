@@ -134,6 +134,7 @@ export function buildInstagramCaption({
   primaryIssueLabel = '',
   dateRangeLabel = '',
   siteHost = DEFAULT_SITE_HOST,
+  shareUrl = '',
 } = {}) {
   const safeCount =
     typeof totalComplaints === 'number' && Number.isFinite(totalComplaints)
@@ -149,7 +150,10 @@ export function buildInstagramCaption({
       ? dateRangeLabel.trim()
       : '';
   const host = getDisplaySiteHost(siteHost);
-  const url = `https://${host}`;
+  const url =
+    typeof shareUrl === 'string' && /^https?:\/\//i.test(shareUrl.trim())
+      ? shareUrl.trim()
+      : `https://${host}`;
 
   if (language === 'pt') {
     const reportsWord = safeCount === 1 ? 'relato' : 'relatos';

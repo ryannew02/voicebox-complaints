@@ -32,4 +32,5 @@ export function buildInstagramCaption(input?: {
   primaryIssueLabel?: string;
   dateRangeLabel?: string;
   siteHost?: string;
+  shareUrl?: string;
 }): string;

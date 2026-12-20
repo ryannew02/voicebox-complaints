@@ -10,6 +10,12 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import multer from 'multer';
 import { generateCommunityReport } from './reportSynthesizer.js';
 import {
+  buildReportOpenGraphData,
+  injectOpenGraphMeta,
+  parseShareReportParams,
+  resolvePublicBaseUrl,
+} from './shareMetadata.js';
+import {
   ALLOWED_IMAGE_MIMES,
   ALLOWED_LANGUAGES,
   ALLOWED_VIDEO_MIMES,
@@ -284,6 +290,24 @@ export function createApp({
     UPVOTE_RATE_LIMIT_WINDOW_MS
   );
   const reportCache = new Map();
+  const ogCache = new Map();
+
+  function clearReportCaches() {
+    reportCache.clear();
+    ogCache.clear();
+  }
+
+  let cachedIndexHtml = null;
+  function loadIndexHtml() {
+    const indexPath = path.join(distDir, 'index.html');
+    if (cachedIndexHtml !== null) return cachedIndexHtml;
+    try {
+      cachedIndexHtml = fs.readFileSync(indexPath, 'utf8');
+      return cachedIndexHtml;
+    } catch {
+      return '<!doctype html><html><head><title>OndaClara</title></head><body><div id="root"></div></body></html>';
+    }
+  }
 
   let lastPurgeAttemptMs = 0;
   let purgeInFlight = false;
@@ -299,7 +323,7 @@ export function createApp({
     purgeExpiredComplaints(adminDb, { now: new Date(currentMs) })
       .then(({ purgedCount }) => {
         if (purgedCount > 0) {
-          reportCache.clear();
+          clearReportCaches();
         }
       })
       .catch((err) => {
@@ -500,7 +524,7 @@ export function createApp({
     prepareMediaFile,
     persistComplaint,
     onSaved: () => {
-      reportCache.clear();
+      clearReportCaches();
       triggerBackgroundPurge();
     },
   });
@@ -783,7 +807,7 @@ export function createApp({
           });
         }
 
-        reportCache.clear();
+        clearReportCaches();
         return res.status(200).json({
           id: complaintId,
           upvoted: outcome.upvoted,
@@ -945,7 +969,7 @@ export function createApp({
           authorName,
           preparedMedia,
         });
-        reportCache.clear();
+        clearReportCaches();
         triggerBackgroundPurge();
 
         return res.status(201).json({
@@ -970,8 +994,99 @@ export function createApp({
     })
   );
 
+  // Dynamic server-side Open Graph / Twitter Card preview tags for shareable report URLs
+  // so WhatsApp, Instagram DMs, Facebook, and X unfurl live report metadata without JS.
+  app.get('/report', async (req, res) => {
+    const { days, timeframe, language } = parseShareReportParams(req.query);
+    const baseUrl = resolvePublicBaseUrl(req.get('host'));
+    const nowDate = nowFn();
+    const nowMs = nowDate.getTime();
+    const cacheKey = `${language}:${days}:${baseUrl}`;
+
+    let ogData = null;
+    const cached = ogCache.get(cacheKey);
+    if (cached && cached.expiresAt > nowMs) {
+      ogData = cached.ogData;
+    } else {
+      triggerBackgroundPurge();
+      let summary = null;
+      try {
+        if (adminDb) {
+          const sinceDate = new Date(nowMs - days * 24 * 60 * 60 * 1000);
+          const snap = await adminDb
+            .collection(COMPLAINTS_COLLECTION)
+            .where('createdAt', '>=', Timestamp.fromDate(sinceDate))
+            .orderBy('createdAt', 'desc')
+            .limit(200)
+            .get();
+
+          const complaints = snap.docs.map((docSnap) => {
+            const data = docSnap.data();
+            return {
+              id: docSnap.id,
+              categories: Array.isArray(data.categories)
+                ? data.categories
+                : typeof data.category === 'string'
+                  ? [data.category]
+                  : [],
+              details:
+                typeof data.details === 'string'
+                  ? data.details
+                  : typeof data.body === 'string'
+                    ? data.body
+                    : '',
+              media: Array.isArray(data.media) ? data.media : [],
+              upvoteCount:
+                typeof data.upvoteCount === 'number' && data.upvoteCount > 0
+                  ? Math.floor(data.upvoteCount)
+                  : 0,
+              createdAt: parseFirestoreDate(data.createdAt),
+              expiresAt: parseFirestoreDate(data.expiresAt),
+            };
+          });
+
+          const result = await generateCommunityReport({
+            complaints,
+            language,
+            timeframe,
+            userGeminiKey: null,
+            nowMs,
+          });
+          if (result.ok) {
+            summary = result.data;
+          }
+        }
+      } catch (err) {
+        console.warn('OG report summary fallback:', err?.message || err);
+      }
+
+      ogData = buildReportOpenGraphData({
+        summary,
+        language,
+        days,
+        baseUrl,
+      });
+
+      ogCache.set(cacheKey, {
+        expiresAt: nowMs + REPORT_CACHE_TTL_MS,
+        ogData,
+      });
+      if (ogCache.size > 40) {
+        const oldestKey = ogCache.keys().next().value;
+        if (oldestKey) ogCache.delete(oldestKey);
+      }
+    }
+
+    const html = injectOpenGraphMeta(loadIndexHtml(), ogData);
+    return res
+      .status(200)
+      .set('Content-Type', 'text/html; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=60')
+      .send(html);
+  });
+
   app.get(
-    ['/', '/complaints', '/complaints/*', '/report', '/about'],
+    ['/', '/complaints', '/complaints/*', '/about'],
     (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     }

@@ -628,14 +628,14 @@ function triggerFileDownload(file: File): void {
   }, 5000);
 }
 
-async function copyCaptionToClipboard(caption: string): Promise<boolean> {
+export async function copyTextToClipboard(text: string): Promise<boolean> {
   if (
     typeof navigator !== 'undefined' &&
     navigator.clipboard &&
     typeof navigator.clipboard.writeText === 'function'
   ) {
     try {
-      await navigator.clipboard.writeText(caption);
+      await navigator.clipboard.writeText(text);
       return true;
     } catch {
       // Fall through to execCommand fallback
@@ -645,7 +645,7 @@ async function copyCaptionToClipboard(caption: string): Promise<boolean> {
   if (typeof document === 'undefined') return false;
   try {
     const textarea = document.createElement('textarea');
-    textarea.value = caption;
+    textarea.value = text;
     textarea.setAttribute('readonly', 'true');
     textarea.style.position = 'fixed';
     textarea.style.left = '-9999px';
@@ -663,11 +663,12 @@ async function copyCaptionToClipboard(caption: string): Promise<boolean> {
 /**
  * Generates the 1080×1920 PNG card and shares it via the Web Share API when
  * file sharing is supported (mobile), otherwise downloads the PNG and copies
- * the localized Instagram caption to the clipboard.
+ * the localized Instagram caption (including shareUrl) to the clipboard.
  */
 export async function shareCommunityReportToInstagram(
   summary: CommunityReportSummary,
-  language: SupportedLanguage
+  language: SupportedLanguage,
+  shareUrl?: string
 ): Promise<InstagramShareOutcome> {
   const siteHost = getDisplaySiteHost(
     typeof window !== 'undefined' ? window.location.host : ''
@@ -683,29 +684,47 @@ export async function shareCommunityReportToInstagram(
     primaryIssueLabel,
     dateRangeLabel: summary.stats.dateRangeLabel,
     siteHost,
+    shareUrl,
   });
 
   const file = await renderInstagramStoryFile(summary, language, siteHost);
 
-  const canWebShareFiles =
+  const canCheck =
     typeof navigator !== 'undefined' &&
     typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function' &&
-    (() => {
-      try {
-        return navigator.canShare({ files: [file] });
-      } catch {
-        return false;
-      }
-    })();
+    typeof navigator.canShare === 'function';
 
-  if (canWebShareFiles) {
+  let sharePayload: ShareData | null = null;
+  if (canCheck) {
+    const withUrl: ShareData = shareUrl
+      ? { files: [file], title: summary.report.title, text: caption, url: shareUrl }
+      : { files: [file], title: summary.report.title, text: caption };
+    const withoutUrl: ShareData = {
+      files: [file],
+      title: summary.report.title,
+      text: caption,
+    };
+
     try {
-      await navigator.share({
-        files: [file],
-        title: summary.report.title,
-        text: caption,
-      });
+      if (navigator.canShare(withUrl)) {
+        sharePayload = withUrl;
+      } else if (navigator.canShare(withoutUrl)) {
+        sharePayload = withoutUrl;
+      }
+    } catch {
+      try {
+        if (navigator.canShare({ files: [file] })) {
+          sharePayload = withoutUrl;
+        }
+      } catch {
+        sharePayload = null;
+      }
+    }
+  }
+
+  if (sharePayload) {
+    try {
+      await navigator.share(sharePayload);
       return { method: 'web-share' };
     } catch (err) {
       if (
@@ -721,6 +740,6 @@ export async function shareCommunityReportToInstagram(
   }
 
   triggerFileDownload(file);
-  const captionCopied = await copyCaptionToClipboard(caption);
+  const captionCopied = await copyTextToClipboard(caption);
   return { method: 'download', captionCopied };
 }
