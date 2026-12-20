@@ -14,6 +14,12 @@ export interface TranslationBundle {
     signOut: string;
     languageLabel: string;
   };
+  navMobile: {
+    submit: string;
+    board: string;
+    report: string;
+    about: string;
+  };
   disclaimer: {
     badge: string;
     stripPrefix: string;
@@ -26,6 +32,7 @@ export interface TranslationBundle {
   auth: {
     signInBtn: string;
     openStandaloneBtn: string;
+    dismissBtn: string;
     voiceLockedTitle: string;
     voiceLockedBody: string;
     reportLockedTitle: string;
@@ -214,6 +221,12 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       signOut: 'Sign out',
       languageLabel: 'Language',
     },
+    navMobile: {
+      submit: 'Report',
+      board: 'Board',
+      report: 'Summary',
+      about: 'About',
+    },
     disclaimer: {
       badge: 'INDEPENDENT',
       stripPrefix: 'OndaClara is a community-run platform and is ',
@@ -229,6 +242,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     auth: {
       signInBtn: 'Sign in with Google',
       openStandaloneBtn: 'Open in Browser to Sign In',
+      dismissBtn: 'Dismiss',
       voiceLockedTitle: 'Sign in to use Voice Reporting',
       voiceLockedBody:
         'You can still submit complaints manually without logging in. Sign in with Google to record your complaint by voice and automatically fill out the form.',
@@ -477,6 +491,12 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       signOut: 'Sair',
       languageLabel: 'Idioma',
     },
+    navMobile: {
+      submit: 'Relatar',
+      board: 'Mural',
+      report: 'Resumo',
+      about: 'Sobre',
+    },
     disclaimer: {
       badge: 'INDEPENDENTE',
       stripPrefix: 'A OndaClara é uma plataforma comunitária e ',
@@ -492,6 +512,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     auth: {
       signInBtn: 'Entrar com Google',
       openStandaloneBtn: 'Abrir no Navegador para Entrar',
+      dismissBtn: 'Fechar',
       voiceLockedTitle: 'Entre para usar o Relato por Voz',
       voiceLockedBody:
         'Você ainda pode enviar reclamações normalmente sem login. Entre com o Google para gravar sua reclamação por voz e preencher o formulário automaticamente.',
@@ -746,6 +767,12 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
       signOut: 'Salir',
       languageLabel: 'Idioma',
     },
+    navMobile: {
+      submit: 'Reportar',
+      board: 'Muro',
+      report: 'Informe',
+      about: 'Acerca',
+    },
     disclaimer: {
       badge: 'INDEPENDIENTE',
       stripPrefix: 'OndaClara es una plataforma comunitaria y ',
@@ -761,6 +788,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationBundle> = {
     auth: {
       signInBtn: 'Iniciar sesión con Google',
       openStandaloneBtn: 'Abrir en Navegador para Iniciar Sesión',
+      dismissBtn: 'Cerrar',
       voiceLockedTitle: 'Inicia sesión para usar el Reporte por Voz',
       voiceLockedBody:
         'Aún puedes enviar quejas manualmente sin iniciar sesión. Inicia sesión con Google para grabar tu queja por voz y completar el formulario automáticamente.',

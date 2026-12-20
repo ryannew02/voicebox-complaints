@@ -8,8 +8,10 @@ import {
 } from 'firebase/app-check';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -120,6 +122,29 @@ const POPUP_FALLBACK_CODES = new Set([
   'auth/unauthorized-domain',
 ]);
 
+export async function completeGoogleRedirectSignIn(): Promise<SignInResult | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result || !result.user) {
+      return null;
+    }
+    return {
+      user: result.user,
+      needsStandaloneBrowser: false,
+      errorMessage: null,
+    };
+  } catch (err: unknown) {
+    return {
+      user: null,
+      needsStandaloneBrowser: false,
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Could not complete Google Sign-In. Please try again.',
+    };
+  }
+}
+
 export async function signInWithGoogle(): Promise<SignInResult> {
   const standaloneUrl = new URL(window.location.href);
   if (standaloneUrl.hostname === '127.0.0.1') {
@@ -128,8 +153,8 @@ export async function signInWithGoogle(): Promise<SignInResult> {
     return { user: null, needsStandaloneBrowser: false, errorMessage: null };
   }
 
+  const provider = new GoogleAuthProvider();
   try {
-    const provider = new GoogleAuthProvider();
     const credential = await signInWithPopup(auth, provider);
     return {
       user: credential.user,
@@ -142,14 +167,63 @@ export async function signInWithGoogle(): Promise<SignInResult> {
         ? String((err as { code?: unknown }).code)
         : '';
 
-    if (POPUP_FALLBACK_CODES.has(code) || isEmbeddedPreview()) {
+    if (isEmbeddedPreview()) {
+      if (POPUP_FALLBACK_CODES.has(code)) {
+        return {
+          user: null,
+          needsStandaloneBrowser: true,
+          errorMessage:
+            code === 'auth/unauthorized-domain'
+              ? 'Sign-in domain is still finishing setup or blocked in this frame. Open OndaClara in a full browser tab to sign in with Google.'
+              : 'The Google sign-in window could not complete here. Open OndaClara in a full browser tab to sign in.',
+        };
+      }
       return {
         user: null,
         needsStandaloneBrowser: true,
         errorMessage:
-          code === 'auth/unauthorized-domain'
-            ? 'Sign-in domain is still finishing setup or blocked in this frame. Open OndaClara in a full browser tab to sign in with Google.'
-            : 'The Google sign-in window could not complete here. Open OndaClara in a full browser tab to sign in.',
+          'The Google sign-in window could not complete here. Open OndaClara in a full browser tab to sign in.',
+      };
+    }
+
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      return {
+        user: null,
+        needsStandaloneBrowser: false,
+        errorMessage: null,
+      };
+    }
+
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      try {
+        await signInWithRedirect(auth, provider);
+        return {
+          user: null,
+          needsStandaloneBrowser: false,
+          errorMessage: null,
+        };
+      } catch {
+        return {
+          user: null,
+          needsStandaloneBrowser: false,
+          errorMessage:
+            'Pop-ups are blocked in this browser. Please allow pop-ups or try again.',
+        };
+      }
+    }
+
+    if (code === 'auth/unauthorized-domain') {
+      return {
+        user: null,
+        needsStandaloneBrowser: false,
+        errorMessage:
+          'Sign-in domain is still finishing setup. Please try again shortly.',
       };
     }
 

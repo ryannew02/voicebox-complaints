@@ -85,10 +85,12 @@ html {
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
+  overflow-x: clip;
   font-family: var(--font-sans);
   color: var(--ink-primary);
   background-color: var(--bg-page);
@@ -115,6 +117,15 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+}
+
+button,
+a,
+select,
+input,
+textarea {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(29, 78, 216, 0.12);
 }
 
 /* App Shell */
@@ -243,6 +254,14 @@ select {
 .nav-link.active .nav-count {
   background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
+}
+
+.nav-icon {
+  display: none;
+}
+
+.nav-label-short {
+  display: none;
 }
 
 .auth-controls {
@@ -690,7 +709,7 @@ h1 {
   border: 1px solid var(--border-strong);
   background: #f9fcff;
   color: var(--ink-primary);
-  font-size: 0.95rem;
+  font-size: 1rem;
   transition: border-color 150ms ease, box-shadow 150ms ease,
     background-color 150ms ease;
 }
@@ -1054,6 +1073,41 @@ h1 {
   margin-top: 0.25rem;
 }
 
+.alert-dismissible {
+  gap: 0.55rem;
+}
+
+.alert-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.alert-dismiss-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  margin: -0.25rem -0.3rem -0.25rem 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.alert-dismiss-btn:hover {
+  background: rgba(185, 28, 28, 0.1);
+  opacity: 1;
+}
+
 /* Complaints Board Page */
 .board-controls {
   display: flex;
@@ -1077,6 +1131,10 @@ h1 {
 .search-wrap {
   flex: 1;
   min-width: 220px;
+}
+
+.controls-secondary-row {
+  display: contents;
 }
 
 .sort-wrap {
@@ -1419,6 +1477,13 @@ h1 {
   flex-wrap: wrap;
 }
 
+.complaint-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
 .complaint-author {
   font-weight: 600;
   color: var(--ink-secondary);
@@ -1754,23 +1819,6 @@ h1 {
   .purpose-grid,
   .pillars-grid {
     grid-template-columns: 1fr;
-  }
-
-  .header-inner {
-    justify-content: space-between;
-  }
-
-  .site-nav {
-    order: 3;
-    width: 100%;
-    justify-content: center;
-  }
-
-  .nav-link {
-    flex: 1;
-    justify-content: center;
-    padding: 0.45rem 0.5rem;
-    font-size: 0.83rem;
   }
 
   .main-content {
@@ -2215,12 +2263,7 @@ h1 {
   }
 }
 
-@media (max-width: 560px) {
-  .report-stats-grid,
-  .report-two-col {
-    grid-template-columns: 1fr;
-  }
-}
+/* report-stats-grid stays 2x2 on phones; report-two-col collapses at <=768px below */
 
 @media print {
   body {
@@ -2696,11 +2739,7 @@ h1 {
   }
 }
 
-@media (max-width: 440px) {
-  .category-infographic-grid {
-    grid-template-columns: 1fr;
-  }
-}
+/* category-infographic-grid stays 2x2 on phones; collapses only at <=320px below */
 
 /* ==========================================================================
    Water Safety Warning Disclaimers
@@ -2882,4 +2921,482 @@ h1 {
   min-width: 1.2em;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Cross-Device Responsive Overhaul (Tablets, Phones, Ultra-Narrow Screens)
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .header-inner {
+    justify-content: space-between;
+  }
+
+  .site-nav {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+
+  .nav-link {
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.2;
+    padding: 0.45rem 0.4rem;
+    font-size: 0.82rem;
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 768px) {
+  .report-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Compact sticky header (~102px total) */
+  .header-inner {
+    padding: 0.48rem 0.75rem;
+    gap: 0.45rem;
+  }
+
+  .brand-link {
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    flex-shrink: 0;
+  }
+
+  .brand-name {
+    font-size: 1.04rem;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .header-right-tools {
+    gap: 0.35rem;
+    flex-shrink: 0;
+  }
+
+  .lang-btn {
+    padding: 0.3rem 0.44rem;
+    min-height: 32px;
+    font-size: 0.73rem;
+  }
+
+  #header-signin-btn,
+  #header-signout-btn {
+    padding: 0.36rem 0.62rem;
+    min-height: 34px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  .site-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.2rem;
+    padding: 0.2rem;
+    border-radius: 11px;
+  }
+
+  .nav-link {
+    position: relative;
+    flex-direction: column;
+    gap: 0.16rem;
+    padding: 0.38rem 0.2rem;
+    min-height: 48px;
+    font-size: 0.72rem;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  .nav-label-full {
+    display: none;
+  }
+
+  .nav-label-short {
+    display: inline;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-count {
+    position: absolute;
+    top: 3px;
+    right: 6px;
+    font-size: 0.64rem;
+    padding: 0.02rem 0.36rem;
+    line-height: 1.25;
+  }
+
+  /* Compact non-sticky disclaimer strip */
+  .disclaimer-strip {
+    padding: 0.48rem 0.75rem;
+  }
+
+  .disclaimer-strip-inner {
+    display: block;
+    text-align: center;
+    font-size: 0.78rem;
+    line-height: 1.42;
+  }
+
+  .disclaimer-pill {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-right: 0.4rem;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.66rem;
+  }
+
+  /* Main layout & typography */
+  .main-content {
+    padding: 1rem 0.75rem calc(2.5rem + env(safe-area-inset-bottom));
+  }
+
+  h1 {
+    font-size: clamp(1.48rem, 5.5vw, 2.2rem);
+    margin-bottom: 0.35rem;
+  }
+
+  .page-header {
+    margin-bottom: 1.1rem;
+  }
+
+  .page-header-row {
+    gap: 0.85rem;
+    margin-bottom: 1.1rem;
+  }
+
+  .page-lead {
+    font-size: 0.92rem;
+    line-height: 1.5;
+  }
+
+  .surface-card,
+  .submit-single-column .surface-card {
+    padding: 1.05rem 0.95rem;
+    border-radius: 14px;
+  }
+
+  .form-stack {
+    gap: 1.15rem;
+  }
+
+  .water-safety-banner {
+    padding: 0.68rem 0.85rem;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    margin-bottom: 1rem;
+  }
+
+  /* Submit page: compact 2x2 infographic cards, voice recorder, media, submit CTA */
+  .category-infographic-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+
+  .category-infographic-trigger {
+    min-height: 136px;
+    padding: 2.35rem 0.55rem 0.85rem;
+    gap: 0.45rem;
+  }
+
+  .category-pictogram {
+    width: 62px;
+    height: 62px;
+  }
+
+  .infographic-card-label {
+    font-size: 0.86rem;
+    line-height: 1.2;
+    overflow-wrap: break-word;
+  }
+
+  .category-speak-btn {
+    width: 36px;
+    height: 36px;
+    top: 0.42rem;
+    right: 0.42rem;
+  }
+
+  .infographic-check-badge {
+    width: 24px;
+    height: 24px;
+    top: 0.42rem;
+    left: 0.42rem;
+    font-size: 0.8rem;
+  }
+
+  .voice-recorder-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.7rem;
+  }
+
+  .voice-recorder-heading {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .voice-recorder-actions {
+    width: 100%;
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .voice-recorder-actions .btn {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  .media-remove-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 1.2rem;
+  }
+
+  #browse-media-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .form-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  #submit-complaint-btn {
+    width: 100%;
+    min-height: 48px;
+    font-size: 0.98rem;
+  }
+
+  /* Board page: CTAs, filters, cards, upvote, lightbox */
+  .header-cta-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 0.5rem;
+  }
+
+  .header-cta-group .btn {
+    padding: 0.58rem 0.65rem;
+    font-size: 0.84rem;
+    min-height: 44px;
+    text-align: center;
+  }
+
+  .board-controls {
+    padding: 0.9rem;
+    gap: 0.75rem;
+    margin-bottom: 1.1rem;
+  }
+
+  .controls-top-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+
+  .search-wrap {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .controls-secondary-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.55rem;
+    align-items: stretch;
+  }
+
+  .sort-wrap {
+    width: 100%;
+  }
+
+  .media-toggle-chip,
+  .sort-wrap .select-input {
+    min-height: 44px;
+  }
+
+  .filter-chip {
+    min-height: 36px;
+    padding: 0.34rem 0.7rem;
+    font-size: 0.8rem;
+  }
+
+  .complaint-card {
+    padding: 1rem 0.95rem;
+  }
+
+  .complaint-top {
+    gap: 0.45rem;
+    margin-bottom: 0.6rem;
+  }
+
+  .complaint-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
+  }
+
+  .complaint-footer-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .upvote-btn {
+    min-height: 44px;
+    padding: 0.4rem 0.9rem;
+  }
+
+  .lightbox-backdrop {
+    padding: 0.75rem;
+  }
+
+  .lightbox-close-btn {
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 42px;
+    height: 42px;
+  }
+
+  /* Community Report page */
+  .report-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0.95rem;
+    gap: 0.75rem;
+  }
+
+  .report-timeframe-group {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .report-toolbar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  #generate-ai-report-btn {
+    grid-column: 1 / -1;
+    min-height: 44px;
+  }
+
+  .report-toolbar-actions .btn {
+    min-height: 44px;
+  }
+
+  .report-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 1rem;
+    gap: 0.65rem;
+  }
+
+  .report-stat-card {
+    padding: 0.72rem 0.8rem;
+  }
+
+  .report-stat-value {
+    font-size: 1.3rem;
+  }
+
+  .report-stat-value.stat-text {
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+  }
+
+  .report-doc-header,
+  .report-section,
+  .report-two-col,
+  .report-doc-footer {
+    padding: 1.15rem 1rem;
+  }
+
+  .auth-lock-panel {
+    padding: 1.65rem 1rem;
+  }
+
+  .auth-lock-panel .btn {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  /* About page */
+  .about-hero {
+    padding: 1.4rem 1.1rem;
+    border-radius: 16px;
+  }
+
+  .about-hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+
+  .about-hero-actions .btn {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .purpose-card,
+  .pillar-card,
+  .disclaimer-callout {
+    padding: 1.15rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .brand-name {
+    font-size: 0.94rem;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+
+  .lang-btn {
+    padding: 0.26rem 0.34rem;
+  }
+
+  #header-signin-btn,
+  #header-signout-btn {
+    padding: 0.32rem 0.5rem;
+    font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 320px) {
+  .category-infographic-grid,
+  .report-stats-grid {
+    grid-template-columns: 1fr;
+  }
 }

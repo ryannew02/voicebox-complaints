@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { decodeVoiceTranscript } from '../complaintsService';
-import { getStandaloneUrl, type SignInResult } from '../firebase';
+import { type SignInResult } from '../firebase';
 import {
   getBcp47ForLanguage,
   getCategoryLabel,
@@ -84,10 +84,6 @@ export function VoiceComplaintRecorder({
   const speechSupported = Boolean(getSpeechRecognitionCtor());
 
   const [signingIn, setSigningIn] = useState(false);
-  const [signInError, setSignInError] = useState<{
-    message: string;
-    needsStandalone: boolean;
-  } | null>(null);
 
   const [isRecording, setIsRecording] = useState(false);
   const [isDecoding, setIsDecoding] = useState(false);
@@ -128,15 +124,8 @@ export function VoiceComplaintRecorder({
 
   async function handleUnlockSignIn() {
     setSigningIn(true);
-    setSignInError(null);
     try {
-      const result = await onRequestSignIn();
-      if (!result.user && result.errorMessage) {
-        setSignInError({
-          message: result.errorMessage,
-          needsStandalone: result.needsStandaloneBrowser,
-        });
-      }
+      await onRequestSignIn();
     } finally {
       setSigningIn(false);
     }
@@ -337,24 +326,6 @@ export function VoiceComplaintRecorder({
             </button>
           </div>
         </div>
-
-        {signInError && (
-          <div className="voice-error-text" role="alert">
-            <span>{signInError.message}</span>
-            {signInError.needsStandalone && (
-              <div style={{ marginTop: '0.4rem' }}>
-                <a
-                  href={getStandaloneUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary btn-sm"
-                >
-                  {authT.openStandaloneBtn}
-                </a>
-              </div>
-            )}
-          </div>
-        )}
       </div>
     );
   }

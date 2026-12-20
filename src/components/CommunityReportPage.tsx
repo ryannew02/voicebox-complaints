@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { generateCommunitySummaryReport } from '../complaintsService';
-import { getStandaloneUrl, type SignInResult } from '../firebase';
+import { type SignInResult } from '../firebase';
 import {
   BRAND_MOTTO,
   BRAND_NAME,
@@ -41,10 +41,6 @@ export function CommunityReportPage({
   const [copied, setCopied] = useState(false);
 
   const [signingIn, setSigningIn] = useState(false);
-  const [signInError, setSignInError] = useState<{
-    message: string;
-    needsStandalone: boolean;
-  } | null>(null);
 
   const loadReport = useCallback(
     async (
@@ -87,15 +83,8 @@ export function CommunityReportPage({
 
   async function handleSignInClick() {
     setSigningIn(true);
-    setSignInError(null);
     try {
-      const result = await onRequestSignIn();
-      if (!result.user && result.errorMessage) {
-        setSignInError({
-          message: result.errorMessage,
-          needsStandalone: result.needsStandaloneBrowser,
-        });
-      }
+      await onRequestSignIn();
     } finally {
       setSigningIn(false);
     }
@@ -159,24 +148,6 @@ export function CommunityReportPage({
           >
             {authT.signInBtn}
           </button>
-
-          {signInError && (
-            <div className="alert alert-error" role="alert" style={{ marginTop: '1rem', textAlign: 'left' }}>
-              <span>{signInError.message}</span>
-              {signInError.needsStandalone && (
-                <div className="alert-actions">
-                  <a
-                    href={getStandaloneUrl()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-secondary btn-sm"
-                  >
-                    {authT.openStandaloneBtn}
-                  </a>
-                </div>
-              )}
-            </div>
-          )}
         </div>
       ) : (
         <>

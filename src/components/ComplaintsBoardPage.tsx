@@ -296,29 +296,31 @@ export function ComplaintsBoardPage({
             />
           </div>
 
-          <button
-            type="button"
-            id="filter-media-only-btn"
-            className={`filter-chip media-toggle-chip ${mediaOnly ? 'active' : ''}`}
-            aria-pressed={mediaOnly}
-            onClick={() => setMediaOnly((prev) => !prev)}
-          >
-            {t.mediaOnlyBtn}
-          </button>
-
-          <div className="sort-wrap">
-            <select
-              id="complaints-sort"
-              className="select-input"
-              aria-label="Sort complaints"
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+          <div className="controls-secondary-row">
+            <button
+              type="button"
+              id="filter-media-only-btn"
+              className={`filter-chip media-toggle-chip ${mediaOnly ? 'active' : ''}`}
+              aria-pressed={mediaOnly}
+              onClick={() => setMediaOnly((prev) => !prev)}
             >
-              <option value="trending">{t.sortTrending}</option>
-              <option value="mostUpvoted">{t.sortMostUpvoted}</option>
-              <option value="newest">{t.sortNewest}</option>
-              <option value="oldest">{t.sortOldest}</option>
-            </select>
+              {t.mediaOnlyBtn}
+            </button>
+
+            <div className="sort-wrap">
+              <select
+                id="complaints-sort"
+                className="select-input"
+                aria-label="Sort complaints"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+              >
+                <option value="trending">{t.sortTrending}</option>
+                <option value="mostUpvoted">{t.sortMostUpvoted}</option>
+                <option value="newest">{t.sortNewest}</option>
+                <option value="oldest">{t.sortOldest}</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -512,48 +514,50 @@ export function ComplaintsBoardPage({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      id={`upvote-${complaint.id}`}
-                      className={`upvote-btn${upvoted ? ' active' : ''}${
-                        isSignedIn ? '' : ' locked'
-                      }`}
-                      aria-pressed={upvoted}
-                      aria-label={t.upvoteAria(upvoteCount)}
-                      title={isSignedIn ? undefined : t.upvoteSignInTooltip}
-                      disabled={override?.pending}
-                      onClick={() => void handleUpvoteClick(complaint)}
-                    >
-                      <svg
-                        className="upvote-icon"
-                        viewBox="0 0 24 24"
-                        width="18"
-                        height="18"
-                        aria-hidden="true"
-                        focusable="false"
+                    <div className="complaint-footer-actions">
+                      <button
+                        type="button"
+                        id={`upvote-${complaint.id}`}
+                        className={`upvote-btn${upvoted ? ' active' : ''}${
+                          isSignedIn ? '' : ' locked'
+                        }`}
+                        aria-pressed={upvoted}
+                        aria-label={t.upvoteAria(upvoteCount)}
+                        title={isSignedIn ? undefined : t.upvoteSignInTooltip}
+                        disabled={override?.pending}
+                        onClick={() => void handleUpvoteClick(complaint)}
                       >
-                        <path
-                          d="M12 4 4 14h5v6h6v-6h5z"
-                          fill={upvoted ? 'currentColor' : 'none'}
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <span className="upvote-label">
-                        {upvoted ? t.upvotedLabel : t.upvoteLabel}
-                      </span>
-                      <span className="upvote-count">{upvoteCount}</span>
-                    </button>
+                        <svg
+                          className="upvote-icon"
+                          viewBox="0 0 24 24"
+                          width="18"
+                          height="18"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path
+                            d="M12 4 4 14h5v6h6v-6h5z"
+                            fill={upvoted ? 'currentColor' : 'none'}
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                        <span className="upvote-label">
+                          {upvoted ? t.upvotedLabel : t.upvoteLabel}
+                        </span>
+                        <span className="upvote-count">{upvoteCount}</span>
+                      </button>
 
-                    {expiryLabel && (
-                      <span
-                        className="retention-expiry-pill"
-                        title={t.retentionBadge}
-                      >
-                        {t.expiresOnLabel(expiryLabel)}
-                      </span>
-                    )}
+                      {expiryLabel && (
+                        <span
+                          className="retention-expiry-pill"
+                          title={t.retentionBadge}
+                        >
+                          {t.expiresOnLabel(expiryLabel)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </article>
               );
