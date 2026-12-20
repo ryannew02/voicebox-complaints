@@ -247,7 +247,20 @@ export function createWhatsAppBot({
         }),
       });
       if (!res.ok) {
-        console.warn('WhatsApp send failed with HTTP', res.status);
+        let detail = '';
+        try {
+          const errBody = await res.json();
+          const e = errBody?.error || {};
+          // Log Meta's error code/message only (digits stripped so no phone numbers leak).
+          detail = ` code=${e.code ?? '?'} sub=${e.error_subcode ?? '-'} msg=${String(
+            e.message || ''
+          )
+            .replace(/\d{6,}/g, '<num>')
+            .slice(0, 160)}`;
+        } catch {
+          // ignore body parse failures
+        }
+        console.warn(`WhatsApp send failed with HTTP ${res.status}${detail}`);
       }
     } catch (err) {
       console.warn('WhatsApp send error:', err?.message || 'network error');
@@ -504,6 +517,21 @@ export function createWhatsAppBot({
 
   async function processPayload(body) {
     if (!enabled || !body || body.object !== 'whatsapp_business_account') return;
+    // Non-identifying diagnostics only: counts and message types, never numbers or text.
+    const diag = { messages: 0, statuses: 0, types: [] };
+    for (const entry of Array.isArray(body.entry) ? body.entry : []) {
+      for (const change of Array.isArray(entry.changes) ? entry.changes : []) {
+        const v = change?.value;
+        if (Array.isArray(v?.messages)) {
+          diag.messages += v.messages.length;
+          for (const m of v.messages) diag.types.push(String(m?.type || '?'));
+        }
+        if (Array.isArray(v?.statuses)) diag.statuses += v.statuses.length;
+      }
+    }
+    console.log(
+      `WhatsApp webhook received: messages=${diag.messages} statuses=${diag.statuses} types=${diag.types.join(',') || '-'}`
+    );
     for (const entry of Array.isArray(body.entry) ? body.entry : []) {
       for (const change of Array.isArray(entry.changes) ? entry.changes : []) {
         const messages = change?.value?.messages;
@@ -535,15 +563,21 @@ export function createWhatsAppBot({
     return res.sendStatus(403);
   }
 
-  function webhookHandler(req, res) {
+  async function webhookHandler(req, res) {
     if (!enabled) return res.sendStatus(404);
     const signature = req.header('X-Hub-Signature-256') || '';
     if (!verifyWhatsAppSignature(req.rawBody, signature, config.appSecret)) {
       return res.sendStatus(401);
     }
-    // Acknowledge immediately; Meta retries on slow responses.
-    res.sendStatus(200);
-    void processPayload(req.body);
+    // Process BEFORE acknowledging: on Cloud Run, CPU is throttled once the response is
+    // sent, so background work after res.end() can stall. Duplicate deliveries from
+    // Meta retries are ignored via message-ID dedupe.
+    try {
+      await processPayload(req.body);
+    } catch (err) {
+      console.error('WhatsApp webhook processing error:', err?.message || err);
+    }
+    return res.sendStatus(200);
   }
 
   return {
