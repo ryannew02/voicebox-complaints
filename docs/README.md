@@ -21,7 +21,7 @@
 |---|---|
 | **Ryan Juergens** (`@ryannew02`) | Full-Stack Engineering, Architecture, Cloud Deployment & WhatsApp Integration |
 | **Zion Tomlin** | Presentation Organization & Flow, App Testing & Design Support, Rubric & Guidelines Alignment |
-| **Ana Beatriz ("Bia")** | Initial App Design, Community Input & UX Design, Primary Portuguese Translation |
+| **Ana Beatriz ("Bia")** | Initial App Design, Community Input & UX Design, Resident Interviews & Translation |
 | **Lucas Diaz** | Community Input & UX Design, Background Research & Application, Resident Interviews & Translation |
 | **Isabella Torres** | Quality Control & Testing |
 
