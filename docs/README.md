@@ -14,16 +14,16 @@
 
 ## 1. Project Name & Team
 
-**Project Name:** **OndaClara** (*"Sua voz, Sua comunidade."*)
+**Project Name:** **OndaClara** (*"Sua voz, Sua comunidade."*)  
+**Team:** **Team Crocodilo Hous** *(UF & Brazil Hackathon Collaboration)*
 
-| Team Member | Affiliation | Role |
-|---|---|---|
-| **Ryan Juergens** (`@ryannew02`) | UF | Full-Stack Engineering, Architecture, Cloud Deployment & WhatsApp Integration |
-| *[Add Teammate Name]* | *[UF / Brazil]* | *[Project Management / Product Design / Community Research]* |
-| *[Add Teammate Name]* | *[UF / Brazil]* | *[Community Outreach / Translation / UX Feedback]* |
-| *[Add Teammate Name]* | *[UF / Brazil]* | *[Testing / Presentation / Media]* |
-
-*(Edit the placeholder rows above to list every UF and Brazilian teammate and their role so everyone receives full credit.)*
+| Team Member | Role & Contributions |
+|---|---|
+| **Ryan Juergens** (`@ryannew02`) | Full-Stack Engineering, Architecture, Cloud Deployment & WhatsApp Integration |
+| **Zion Tomlin** | Presentation Organization & Flow, App Testing & Design Support, Rubric & Guidelines Alignment |
+| **Ana Beatriz ("Bia")** | Initial App Design, Community Input & UX Design, Primary Portuguese Translation |
+| **Lucas Diaz** | Community Input & UX Design, Background Research & Application, Resident Interviews & Translation |
+| **Isabella Torres** | Quality Control & Testing |
 
 ---
 
